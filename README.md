@@ -2,7 +2,11 @@
 
 **A Mac app to build, tweak and organize the presets of your Line 6 HX Effects.**
 
-Plug your pedal in by USB, open the app, and your presets are there. Turn a knob on the screen and you hear it right away.
+> **This app goes with [hx-effects-nam-lite](https://github.com/scottlynn73/hx-effects-nam-lite), and was inspired by it.**
+> That project, by scottlynn73, is a free firmware that lets the HX Effects play real amps, as NAM captures. It also has a preset
+> builder that works in the web browser, and this app is that idea turned into a Mac app. **Install its firmware on your pedal first.**
+
+Then plug your pedal in by USB, open the app, and your presets are there. Turn a knob on the screen and you hear it right away.
 
 ![The editor, with a preset open](docs/images/editor.png)
 
@@ -26,6 +30,9 @@ Plug your pedal in by USB, open the app, and your presets are there. Turn a knob
 ## What you need
 
 - A **Line 6 HX Effects**. Only that one: the app won't touch an HX Stomp, a Helix or any other pedal.
+- **The [hx-effects-nam-lite](https://github.com/scottlynn73/hx-effects-nam-lite) firmware on it.** You install it from its
+  [setup page](https://scottlynn73.github.io/hx-effects-nam-lite/), not from this app: read the instructions and warnings there first. It comes in three versions: NAM, NAM + Amps, and
+  NAM + Amps + Effects. Remember which one you choose, because the app will ask.
 - A Mac with **macOS 15** or later, and a USB cable.
 - **HX Edit closed.** Only one of the two can talk to the pedal at a time.
 
@@ -36,8 +43,7 @@ There is no ready-made download yet. For now the app has to be built on your Mac
 
 1. Quit HX Edit, plug the pedal in and turn it on.
 2. Open HX-Effects Editor. It reads all your presets, and opens the one you're playing.
-3. The first time, it asks **which firmware your pedal has**. If you never installed anything special, it's the first one,
-   Line 6's own.
+3. The first time, it asks **which firmware your pedal has**. Choose the version of hx-effects-nam-lite that you installed.
 
 <img src="docs/images/firmware.png" width="420" alt="The question about the pedal's firmware">
 
@@ -62,8 +68,8 @@ through something else.
 - **Change its sound:** drag its knobs. What a knob does shows on the pedal and in your ears as you turn it.
 - **Changed your mind?** ⌘Z undoes it.
 
-If your pedal has the [NAM firmware](#amp-captures-nam), effects show the name of the real pedal each one is based on, so you can
-look for "TS808" or "CE-1". If you prefer Line 6's names, turn off **View > Real Gear Names**.
+The effects show the name of the real pedal each one is based on, so you can look for "TS808" or "CE-1". If you prefer
+Line 6's names, turn off **View > Real Gear Names**.
 
 The **DSP** bar tells you how much of the pedal's power the preset uses. Each effect in the list says how much it takes.
 
@@ -142,15 +148,12 @@ These favorites live on your Mac. They're separate from the ones you may have in
 
 ## Amp captures (NAM)
 
-HX Effects has no amps of its own. With the free firmware of the
-[hx-effects-nam-lite](https://github.com/scottlynn73/hx-effects-nam-lite) project it can play **NAM captures**: snapshots of the
-sound of a real amp, made by people all over the world.
+HX Effects has no amps of its own. The hx-effects-nam-lite firmware lets it play **NAM captures**: snapshots of the sound of a
+real amp, made by people all over the world. Its versions with Amps also add amps and cabinets to the list of effects.
 
-If your pedal has that firmware, add the effect **NAM A2 Lite** and choose the amp under **Model**:
+Add the effect **NAM A2 Lite** and choose the amp under **Model**:
 
 ![The NAM block, playing a capture](docs/images/nam.png)
-
-That firmware is installed from that project's own page, not from this app. Read its instructions and warnings first.
 
 ## Captures from TONE3000
 
@@ -232,7 +235,10 @@ the unit yet, click **Apply**. The lightning bolt at the top right turns live ed
 
 **Can I use it without the pedal?** Yes. Open a backup or a file, edit it, and send it to the pedal later.
 
-**Does it change my pedal's firmware?** No, never.
+**Can I use it with Line 6's own firmware?** The app has that option, and then it only shows Line 6's effects: no amps and no NAM. But
+it hasn't been tried on a real pedal like that. It's made to go with hx-effects-nam-lite.
+
+**Does it change my pedal's firmware?** No, never. That's done from hx-effects-nam-lite's page.
 
 **Is it finished?** It's young. It's used with a real HX Effects, but not everything has been tried on one yet: clearing a place or
 starting a preset in it, and renaming, deleting or adding IRs, have only been tested on a simulated one. Files exported for HX
