@@ -128,6 +128,21 @@ private func hex(_ b: [UInt8]) -> String { b.map { String(format: "%02x", $0) }.
         #expect(t.count == 2 && t[1] - t[0] >= HXUnit.gap)
     }
 
+    /// The first answer without its beginning: nothing was done yet, so it starts over. Later on, it says so.
+    @Test func startsOverWhenTheFirstAnswerIsMixedUp() async throws {
+        let bad = unit(), good = unit(), count = Mutex(0)
+        bad.cutAnswer = 1                                       // the list's; someone else's answer comes before it
+        let u = HXUnit { count.withLock { $0 += 1; return $0 == 1 ? bad : good } }
+        #expect(try await u.session { try $0.presetList() }.count == 128)
+        #expect(bad.closed && good.closed && bad.requests == [1] && good.requests == [1])
+        let always = HXUnit { let u = unit(); u.cutAnswer = 1; return u }
+        await #expect(throws: USBError.self) { try await always.session { try $0.presetList() } }
+        let later = unit(), opened = Mutex(0)
+        later.cutAnswer = 2
+        await #expect(throws: USBError.self) { try await HXUnit { opened.withLock { $0 += 1 }; return later }.session { s in _ = try s.current(); return try s.presetList() } }
+        #expect(opened.withLock { $0 } == 1 && later.closed)
+    }
+
     @Test func saysWhenTheUnitIsGoneOrSilent() async {
         let gone = unit(), silent = unit()
         gone.unplugAfter = 12; silent.silent = true

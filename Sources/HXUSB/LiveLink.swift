@@ -38,6 +38,7 @@ public final class LiveLink: Sendable {
 
     /// Runs until stopped, with every change that was sent before made.
     public func run(on s: UnitSession, _ tell: (Event) -> Void) throws {
+        _ = try s.current()                                     // a session's first request only reads (`LeftoverAnswer`)
         var next = ContinuousClock.now
         while true {
             let (changes, load, stopped, sends) = state.withLock { s in

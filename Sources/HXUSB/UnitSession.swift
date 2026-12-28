@@ -31,7 +31,8 @@ public final class UnitSession {
 
     private let requests: Channel, notifications: Channel
     let isCancelled: () -> Bool
-    private var nextID = 1000
+    private static let firstID = 1000
+    private var nextID = firstID
     /// A preset is being stored: that is never left halfway.
     var isStoring = false
 
@@ -49,6 +50,8 @@ public final class UnitSession {
         } catch { close(); throw error }
     }
 
+    /// What came isn't an answer to the session's first request: `HXUnit` opens another session and starts over. So that request
+    /// has to be one that only reads.
     struct LeftoverAnswer: Error {}
     private static func select(_ service: UInt8, on ch: Channel) throws {
         try ch.send([1, 0, service, 0, 1, 0, 0, 0, service])
@@ -73,7 +76,11 @@ public final class UnitSession {
         let deadline = ContinuousClock.now + .seconds(30)
         while .now < deadline {
             let head = try requests.receive(8, within: 30), length = Int(LE.u32(head, 4))
-            guard length < 1 << 20 else { throw USBError.unexpected("The unit's answer makes no sense (\(length) bytes).") }
+            guard length < 1 << 20 else {
+                // seen once on a real unit: the first answer began in the middle of the list of presets
+                if id == Self.firstID { throw LeftoverAnswer() }
+                throw USBError.unexpected("The unit's answer got mixed up (\(length) bytes). Click Read Unit to try again.")
+            }
             var m = try MessagePack.decode(requests.receive(length, within: 30)).value
             // answers are matched by id only: the unit may answer a live request as an ordinary one
             if LE.u16(head, 2) == MessageType.notification { m = m[106] ?? .null }
@@ -132,6 +139,7 @@ public final class UnitSession {
 
     /// Changes one of the unit's own settings, and checks it by reading it back.
     public func set(_ s: GlobalSetting, line: Bool) throws {
+        _ = try isLine(s)                                       // a session's first request only reads (`LeftoverAnswer`)
         try ask(.setSetting, .dict([118: .int(s.rawValue), 119: .bool(line)]), MessageType.live)
         guard try isLine(s) == line else { throw USBError.refused("The unit didn't change its \(s.label).") }
     }

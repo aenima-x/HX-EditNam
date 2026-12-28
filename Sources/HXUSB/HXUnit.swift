@@ -44,7 +44,7 @@ public final class HXUnit: Sendable {
                 defer { s.close() }
                 return try work(s)
             } catch is UnitSession.LeftoverAnswer {
-                if attempt == 3 { throw USBError.unexpected("The unit answered with something else three times.") }
+                if attempt == 3 { throw USBError.unexpected("The unit's answers got mixed up three times. Unplug its USB, plug it in again, and click Read Unit.") }
             }
         }
         fatalError()

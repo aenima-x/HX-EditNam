@@ -13,6 +13,8 @@ final class FakeUnit: USBLink, @unchecked Sendable {
     var leftovers: [[UInt8]] = []
     /// The first connection's answer to choosing the notification service.
     var badServiceAnswer = false
+    /// This answer, counting from 0, is missing its beginning.
+    var cutAnswer: Int?
     var silent = false, unplugAfter = Int.max
     /// How many of the next writes it scrambles, and whether it says when it has stored one.
     var scrambles = 0, saysDone = true
@@ -202,7 +204,9 @@ final class FakeUnit: USBLink, @unchecked Sendable {
     }
     private func message(_ port: UInt16, _ type: UInt16, _ v: MPValue) {
         let b = MessagePack.encode(v)
-        say(port, LE.bytes(UInt16(1)) + LE.bytes(type) + LE.bytes(UInt32(b.count)) + b)
+        let all = LE.bytes(UInt16(1)) + LE.bytes(type) + LE.bytes(UInt32(b.count)) + b, isCut = cutAnswer == 0
+        cutAnswer = cutAnswer.map { $0 - 1 }
+        say(port, isCut ? Array(all.dropFirst(496)) : all)
     }
 
     func next() -> [UInt8]? { !leftovers.isEmpty ? leftovers.removeFirst() : out.isEmpty ? nil : out.removeFirst() }

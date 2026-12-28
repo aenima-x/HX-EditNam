@@ -20,8 +20,8 @@ Tools/make_app.sh        # builds build/HX-Effects Editor.app
 
 ```bash
 Tools/make_release.sh          # a zip for Apple and Intel Macs, in build/release
-git tag -a v1.0.1 -m "HX-Effects Editor 1.0.1" && git push origin main v1.0.1
-gh release create v1.0.1 build/release/HX-Effects-Editor-1.0.1.zip --title "HX-Effects Editor 1.0.1" --notes-file notes.md
+git tag -a v1.0.2 -m "HX-Effects Editor 1.0.2" && git push origin main v1.0.2
+gh release create v1.0.2 build/release/HX-Effects-Editor-1.0.2.zip --title "HX-Effects Editor 1.0.2" --notes-file notes.md
 ```
 
 The app is signed without an Apple Developer account, so a Mac that downloads it asks once before opening it.
