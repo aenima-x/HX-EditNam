@@ -1,0 +1,200 @@
+import HXCore
+import SwiftUI
+
+struct MainView: View {
+    @Environment(AppController.self) private var app
+    @Environment(Editor.self) private var editor
+    @Environment(\.undoManager) private var undoManager
+    @AppStorage("showModels") private var showModels = true
+
+    var body: some View {
+        NavigationSplitView {
+            PresetSidebar().navigationSplitViewColumnWidth(min: 200, ideal: 230, max: 320)
+        } detail: {
+            ScrollView {
+                VStack(spacing: 12) {
+                    if app.live.isOn || app.live.problem != nil { LiveBar() }
+                    if !editor.notKept.isEmpty { NotKeptNotice(items: editor.notKept, isStored: editor.preset.base != nil) }
+                    SnapshotBar()
+                    if app.showsCommands { CommandCenterView() } else {
+                        ChainView().panel()
+                        SelectionEditor()
+                    }
+                }
+                .padding(14)
+            }
+            .frame(minWidth: 740)
+            .overlay(alignment: .bottom) { MessageView() }
+            .inspector(isPresented: $showModels) { ModelBrowser().inspectorColumnWidth(min: 230, ideal: 260, max: 340) }
+        }
+        .navigationTitle(editor.preset.name.isEmpty ? "New Preset" : editor.preset.name)
+        .navigationSubtitle(subtitle)
+        .toolbar {
+            ToolbarItem {
+                Toggle("Live", systemImage: "bolt.fill", isOn: Binding { app.live.isOn } set: { _ in Task { await app.toggleLive() } })
+                    .help("Edit the preset the unit plays, as it plays").disabled(!app.canGoLive)
+            }
+            ToolbarItem {
+                Button("Send to Unit", systemImage: "arrow.up.to.line") { app.showsSending = true }
+                    .help("Store the preset in a slot of the HX Effects").disabled(!app.canSend)
+            }
+            ToolbarItem {
+                Button("Models", systemImage: "sidebar.trailing") { showModels.toggle() }.help("Show or hide the models")
+            }
+        }
+        .onChange(of: undoManager, initial: true) { editor.undoManager = undoManager }
+        .onChange(of: editor.preset) { app.saveDraft() }
+        .background(NoInitialFocus())
+        .sheet(isPresented: Bindable(app).showsSending) { SendView() }
+    }
+    private var subtitle: String {
+        let from = app.openRow.map { row in
+            if case .file(let n) = app.unit.source { "\(PresetSidebar.slot(row)), from \(n)" } else { "\(PresetSidebar.slot(row)), from the unit" }
+        } ?? app.file?.lastPathComponent
+        return [from, editor.hasChanges ? "Edited" : nil].compactMap { $0 }.joined(separator: " — ")
+    }
+}
+
+/// Or the preset's name starts out selected, one key from being lost.
+private struct NoInitialFocus: NSViewRepresentable {
+    final class Watcher: NSView {
+        override func viewDidMoveToWindow() {
+            DispatchQueue.main.async { [weak self] in self?.window?.makeFirstResponder(nil) }
+        }
+    }
+    func makeNSView(context: Context) -> Watcher { Watcher() }
+    func updateNSView(_: Watcher, context: Context) {}
+}
+
+struct LiveBar: View {
+    @Environment(AppController.self) private var app
+    @Environment(Editor.self) private var editor
+    @Environment(UnitLibrary.self) private var unit
+
+    var body: some View {
+        let live = app.live, slot = live.slot.map(PresetSidebar.slot) ?? "?", idle = live.state == .on && !unit.isBusy
+        HStack(spacing: 10) {
+            Image(systemName: live.isOn ? "bolt.fill" : "bolt.slash.fill").foregroundStyle(live.isInStep ? .green : .orange)
+            VStack(alignment: .leading, spacing: 2) {
+                if live.isOn { Text(status(slot)).fixedSize(horizontal: false, vertical: true) }
+                if let p = live.problem { Text(p).foregroundStyle(live.isOn ? .secondary : .primary).fixedSize(horizontal: false, vertical: true) }
+            }
+            Spacer(minLength: 0)
+            if live.problem != nil { Button("Dismiss", systemImage: "xmark") { live.clearProblem() }.labelStyle(.iconOnly).buttonStyle(.plain) }
+            if live.isOn {
+                if live.isInStep { Button("Save in \(slot)") { Task { await app.saveLive() } }.disabled(!idle || !editor.hasChanges) } else {
+                    Button("Read the Unit") { live.readAgain() }.disabled(!idle).help("Drop what's here for what the unit plays")
+                    Button("Apply to \(slot)") { Task { await app.apply() } }.buttonStyle(.borderedProminent).disabled(!idle)
+                }
+            }
+        }
+        .font(.callout).panel()
+    }
+    private func status(_ slot: String) -> String {
+        let live = app.live
+        if live.state == .starting { return "Reading what the unit plays…" }
+        if unit.isBusy { return "Live editing goes on in a moment." }
+        if live.isApart { return "The unit plays \(slot), not what's here." }
+        if let w = live.waiting { return "Not on the unit yet: \(w). It has to be stored in \(slot) and loaded again." }
+        return "Live on \(slot): knobs and on/off go to the unit as you change them."
+    }
+}
+
+private struct NotKeptNotice: View {
+    /// `isStored`: it came from the unit, and goes back whole if nothing is changed.
+    let items: [String], isStored: Bool
+    var body: some View {
+        Label {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("The editor can't show everything in this preset").fontWeight(.semibold)
+                Text(items.joined(separator: "; ") + (isStored ? ". Sent back unchanged, the preset keeps it; change anything and it's left out." : ". It was left out.")).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        } icon: { Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange) }
+            .font(.callout).frame(maxWidth: .infinity, alignment: .leading).panel()
+    }
+}
+
+private struct MessageView: View {
+    @Environment(Editor.self) private var editor
+    var body: some View {
+        if let m = editor.message {
+            Text(m.text).padding(.horizontal, 16).padding(.vertical, 10).background(.regularMaterial, in: .capsule)
+                .shadow(radius: 6, y: 2).padding(18).transition(.opacity)
+                .task(id: m.id) {
+                    AccessibilityNotification.Announcement(m.text).post()
+                    try? await Task.sleep(for: .seconds(5))
+                    if !Task.isCancelled { editor.clearMessage(m) }
+                }
+        }
+    }
+}
+
+private struct SnapshotBar: View {
+    @Environment(AppController.self) private var app
+    @Environment(Editor.self) private var editor
+
+    var body: some View {
+        let p = editor.preset
+        VStack(spacing: 10) {
+            HStack(spacing: 14) {
+                LimitedField(title: "Preset name", text: p.name, limit: Preset.nameLimit, bytes: true) { n in editor.edit("Rename Preset") { $0.name = n } }
+                    .font(.headline).frame(maxWidth: 220)
+                Spacer(minLength: 0)
+                let commands = p.commands.filter { $0.type != 0 }.count
+                Picker("Show", selection: Bindable(app).showsCommands) {
+                    Text("Blocks").tag(false)
+                    Text(commands > 0 ? "Commands (\(commands))" : "Commands").tag(true)
+                }
+                .pickerStyle(.segmented).labelsHidden().fixedSize().help("The chain, or Command Center")
+                Spacer(minLength: 0)
+                dsp
+            }
+            HStack(spacing: 14) {
+                Picker("Snapshot", selection: Binding { p.snapshot } set: { editor.selectSnapshot($0) }) {
+                    ForEach(p.snapshotNames.indices, id: \.self) { Text(p.snapshotNames[$0]).tag($0) }
+                }
+                .pickerStyle(.segmented).labelsHidden().fixedSize()
+                LimitedField(title: "Snapshot name", text: p.snapshotNames[p.snapshot], limit: Preset.snapshotNameLimit) { n in
+                    editor.edit("Rename Snapshot") { $0.snapshotNames[$0.snapshot] = n }
+                }
+                .frame(width: 110).help("The name of the snapshot picked")
+                Spacer(minLength: 0)
+            }
+        }
+        .panel()
+    }
+    private var dsp: some View {
+        let load = editor.preset.load(editor.lib), amps = editor.preset.blocks.filter { editor.lib[$0.model]?.isAmp ?? false }.count
+        let color: Color = load.total > 100 ? .red : load.total > 85 ? .orange : .green
+        return HStack(spacing: 8) {
+            Text("DSP").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+            ProgressView(value: min(100, load.total), total: 100).tint(color).frame(width: 90)
+            Text(percent(load.total) + (amps > 0 ? " · \(amps)/\(Preset.ampLimit) amps" : "")).font(.callout.monospacedDigit()).fixedSize()
+        }
+        .help(load.copying > 0 ? "\(percent(load.copying)) of it is \(load.overlays) overlay effects being copied in" : "How much of the unit's DSP the preset takes")
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// A text field that keeps to the unit's limit. The change counts once, when it's done.
+struct LimitedField: View {
+    let title: String, text: String, limit: Int
+    var bytes = false, canBeEmpty = false
+    let commit: (String) -> Void
+    @State private var draft = ""
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        TextField(title, text: $draft).textFieldStyle(.roundedBorder).focused($focused).help(title)
+            .onChange(of: text, initial: true) { draft = text }
+            .onChange(of: draft) {
+                while (bytes ? draft.utf8.count : draft.count) > limit { draft.removeLast() }
+            }
+            .onChange(of: focused) { if !focused { done() } }
+            .onSubmit(done)
+    }
+    private func done() {
+        if draft.isEmpty, !canBeEmpty { draft = text } else if draft != text { commit(draft) }
+    }
+}

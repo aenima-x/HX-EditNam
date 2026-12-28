@@ -1,0 +1,166 @@
+import Foundation
+import HXCore
+import HXUSB
+import Observation
+
+/// The presets in the sidebar: the unit's, or a backup file's. The whole unit is read at once, which takes seconds, so
+/// opening a preset afterwards needs no USB.
+@MainActor @Observable final class UnitLibrary {
+    struct Stored: Identifiable, Equatable {
+        let entry: PresetEntry
+        /// Nil for an empty slot.
+        let bytes: [UInt8]?
+        var id: Int { entry.index }
+    }
+    enum Source: Equatable { case none, unit, file(String) }
+    enum State: Equatable { case idle, reading(Double), sending, failed(String) }
+
+    private(set) var presets: [Stored] = []
+    private(set) var source = Source.none
+    private(set) var state = State.idle
+    /// The slot loaded on the unit when it was read.
+    private(set) var loaded: Int?
+    /// The names of the IRs on the unit, by slot; nil until they're read.
+    var irs: [Int: String]? { irEntries.map { Dictionary($0.filter { !$0.md5.isEmpty }.map { ($0.slot, $0.name) }, uniquingKeysWith: { a, _ in a }) } }
+    private(set) var irEntries: [IREntry]?
+    private(set) var isConnected = false
+
+    @ObservationIgnored private let unit: HXUnit
+    @ObservationIgnored private var task: Task<Void, Never>?
+    @ObservationIgnored private var sending: Task<Void, Never>?
+
+    /// Has the unit to itself, and makes way for the rest.
+    @ObservationIgnored weak var live: LiveEditing?
+
+    init(unit: HXUnit = .shared) { self.unit = unit }
+    func liveEditing(_ e: Editor) -> LiveEditing {
+        let l = LiveEditing(editor: e, unit: unit) { [weak self] i in self?.source == .unit ? self?.presets.first { $0.id == i }?.bytes : nil }
+        live = l
+        return l
+    }
+
+    var isReading: Bool { if case .reading = state { true } else { false } }
+    /// The unit is being talked to.
+    var isBusy: Bool { isReading || state == .sending }
+
+    private struct Contents: Sendable { var list: [PresetEntry], blobs: [Int: [UInt8]], loaded: Int, irs: [IREntry] }
+
+    func read() async {
+        if let task { return await task.value }
+        _ = await sending?.result
+        state = .reading(0)
+        let t = Task {
+            let wasLive = await live?.pause() ?? false
+            defer { if wasLive { live?.resume() } }
+            do {
+                let c = try await unit.session { s in
+                    var c = Contents(list: try s.presetList(), blobs: [:], loaded: try s.current().index, irs: try s.irList())
+                    for (i, e) in c.list.enumerated() {
+                        c.blobs[e.index] = try s.preset(at: e.index)
+                        let done = Double(i + 1) / Double(c.list.count)
+                        Task { @MainActor in if self.isReading { self.state = .reading(done) } }
+                    }
+                    return c
+                }
+                presets = c.list.map { Stored(entry: $0, bytes: c.blobs[$0.index]) }
+                irEntries = c.irs
+                isConnected = true
+                loaded = c.loaded
+                source = .unit
+                state = .idle
+            } catch USBError.cancelled { state = .idle } catch { state = .failed(error.localizedDescription) }
+        }
+        task = t
+        await t.value
+        task = nil
+    }
+
+    /// Ends a reading properly, or waits for a preset on its way to arrive: cut off halfway, the unit's USB can get
+    /// stuck, or a slot damaged.
+    func stop() async {
+        task?.cancel()
+        await task?.value
+        _ = await sending?.result
+        await live?.stop()
+    }
+
+    /// Sends a preset to a slot. `keepCopy` gets what it replaces, before anything is written.
+    func send(_ s: Sending, keepCopy: @escaping @Sendable ([UInt8]) throws -> Void) async throws -> Sending.Sent {
+        guard source == .unit, !isBusy else { throw USBError.refused("Read the unit's presets first.") }
+        let result = await alone { unit in try await unit.session { try $0.send(s, keepCopy: keepCopy) } }
+        if case .failure(USBError.damaged) = result { await read() }
+        let sent = try result.get()
+        holds(s.slot, s.name, sent.bytes.bytes)
+        if sent.loaded { loaded = s.slot }
+        return sent
+    }
+    /// Stores what the unit plays in its slot, as it is, and returns what the slot holds then.
+    func savePlaying(as name: String, in slot: Int, keepCopy: ([UInt8]) throws -> Void) async throws -> PresetBlob {
+        guard source == .unit, !isBusy else { throw USBError.refused("Read the unit's presets first.") }
+        if let old = presets.first(where: { $0.id == slot })?.bytes { try keepCopy(old) }
+        let result = await alone { unit in
+            try await unit.session { try $0.savePlaying(as: name, in: slot) }
+            guard let b = try await unit.session({ try $0.preset(at: slot) }), let blob = try? PresetBlob(b) else { throw USBError.damaged(PresetEntry.slot(slot)) }
+            return Sending.Sent(bytes: blob, loaded: true, loadProblem: nil)
+        }
+        let sent = try result.get()
+        holds(slot, name, sent.bytes.bytes)
+        return sent.bytes
+    }
+    /// Stores a capture in an IR slot. `keepCopy` gets what it replaces, before anything is written.
+    func store(_ c: SlotCapture, in slot: Int, keepCopy: (@Sendable (IREntry, [UInt8]) throws -> Void)?) async throws {
+        guard isConnected, let known = irEntries, !isBusy else { throw USBError.refused("Read the unit first.") }
+        let expecting = known.first { $0.slot == slot }?.md5 ?? ""
+        let result = await alone { unit in
+            try await unit.session { s in
+                try s.store(c, in: slot, expecting: expecting, keepCopy: keepCopy)
+                return try s.irList()
+            }
+        }
+        if case .failure = result, isConnected, let now = try? await alone({ try await $0.session { try $0.irList() } }).get() { irEntries = now }
+        irEntries = try result.get()
+    }
+    private func holds(_ slot: Int, _ name: String, _ bytes: [UInt8]) {
+        if let i = presets.firstIndex(where: { $0.id == slot }) { presets[i] = Stored(entry: PresetEntry(index: slot, name: name), bytes: bytes) }
+    }
+    func nowPlaying(_ slot: Int) { loaded = slot }
+    /// Something of its own that changes what the unit holds, and that quitting waits for.
+    private func alone<T: Sendable>(_ work: @escaping @Sendable (HXUnit) async throws -> T) async -> Result<T, Error> {
+        state = .sending
+        let unit = unit, live = live
+        let t = Task {
+            let wasLive = await live?.pause() ?? false
+            defer { if wasLive { live?.resume() } }
+            return try await work(unit)
+        }
+        sending = Task { _ = await t.result }
+        let result = await t.result
+        sending = nil
+        state = .idle
+        return result
+    }
+
+    func open(backup data: Data, name: String) throws {
+        let b = try Backup.open(data)
+        presets = b.presets.map { Stored(entry: PresetEntry(index: $0.index, name: $0.name), bytes: $0.bytes) }
+        source = .file(name)
+        loaded = nil
+        state = .idle
+    }
+    /// What was read from the unit, as a backup file.
+    func backup() throws -> Data {
+        try Backup(presets.compactMap { p in p.bytes.map { .init(p.entry, $0) } }).fileData()
+    }
+
+    /// Reads the unit when it's plugged in, for as long as the app runs.
+    func watch() async {
+        while !Task.isCancelled {
+            let there = (try? unit.check()) != nil
+            if there != isConnected {
+                isConnected = there
+                if there, source == .none || source == .unit { await read() }
+            }
+            try? await Task.sleep(for: .seconds(2))
+        }
+    }
+}

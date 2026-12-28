@@ -1,0 +1,72 @@
+import HXCore
+import HXUSB
+import SwiftUI
+
+struct PresetSidebar: View {
+    @Environment(AppController.self) private var app
+    @Environment(UnitLibrary.self) private var unit
+    @Environment(Editor.self) private var editor
+    @State private var search = ""
+
+    static func slot(_ i: Int) -> String { PresetEntry.slot(i) }
+
+    var body: some View {
+        List(selection: Binding { app.openRow } set: { if let r = $0 { app.open(row: r) } }) {
+            Section(title) {
+                ForEach(unit.presets.filter { search.isEmpty || $0.entry.name.localizedCaseInsensitiveContains(search) || $0.entry.slot.lowercased().hasPrefix(search.lowercased()) }) { p in
+                    HStack(spacing: 8) {
+                        Text(p.entry.slot).font(.callout.monospacedDigit()).foregroundStyle(.secondary).frame(width: 32, alignment: .leading)
+                        Text(p.bytes == nil ? "Empty" : p.entry.name).lineLimit(1)
+                        Spacer(minLength: 0)
+                        if unit.loaded == p.id { Image(systemName: "speaker.wave.2.fill").font(.caption).foregroundStyle(.tint).help("Loaded on the unit") }
+                    }
+                    .opacity(p.bytes == nil ? 0.45 : 1)
+                    .selectionDisabled(p.bytes == nil)
+                    .tag(p.id)
+                }
+            }
+        }
+        .searchable(text: $search, placement: .sidebar, prompt: "Search presets")
+        .overlay { if unit.presets.isEmpty { placeholder } }
+        .safeAreaInset(edge: .bottom) { footer }
+    }
+    private var title: String {
+        switch unit.source {
+        case .none: ""
+        case .unit: "On the HX Effects"
+        case .file(let n): n
+        }
+    }
+    @ViewBuilder private var placeholder: some View {
+        if !unit.isReading {
+            ContentUnavailableView {
+                Label(unit.isConnected ? "No Presets Read" : "No HX Effects", systemImage: "cable.connector")
+            } description: {
+                Text(unit.isConnected ? "Quit HX Edit, then read the unit." : "Plug it in by USB and turn it on, with HX Edit closed.")
+            } actions: { Button("Open Backup…") { app.openBackup() } }
+        }
+    }
+
+    private var footer: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Divider()
+            switch unit.state {
+            case .reading(let f): ProgressView(value: f) { Text("Reading the presets…").font(.caption) }
+            case .sending: ProgressView { Text("Sending…").font(.caption) }.controlSize(.small)
+            case .failed(let why): Text(why).font(.caption).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
+            case .idle: EmptyView()
+            }
+            HStack {
+                Button("Read Unit", systemImage: "arrow.clockwise") { Task { await app.readUnit() } }
+                Button("Back Up…") { Task { await app.backUp() } }
+            }
+            .controlSize(.small).disabled(!unit.isConnected || unit.isBusy)
+            Picker("Unit runs", selection: Bindable(editor).firmware) {
+                ForEach(Firmware.allCases, id: \.self) { Text($0.label.replacingOccurrences(of: " firmware", with: "")).tag($0) }
+            }
+            .controlSize(.small)
+            .help("The firmware on your HX Effects. The unit can't tell, and a preset made for another one can lock it up.")
+        }
+        .padding(.horizontal, 12).padding(.bottom, 10).background(.bar)
+    }
+}

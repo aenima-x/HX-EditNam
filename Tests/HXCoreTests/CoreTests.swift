@@ -1,0 +1,266 @@
+import Foundation
+@testable import MadeUpUnit
+import Testing
+@testable import HXCore
+
+@Suite struct CoreTests {
+    @Test func damagedPresetsAreRefusedNotCrashedOn() throws {
+        let good = syntheticBase()
+        #expect(PresetBlob.looksValid(good))
+        #expect(throws: (any Error).self) { try PresetBlob([]) }
+        for n in stride(from: 0, to: good.count, by: 13) { #expect(throws: (any Error).self) { try PresetBlob(Array(good.prefix(n))) } }
+        // a scrambled one may still parse: whatever it is, reading it must not crash
+        var r = Seeded(5)
+        for _ in 0..<400 {
+            var b = good
+            for _ in 0..<Int.random(in: 1...6, using: &r) { b[Int.random(in: 0..<b.count, using: &r)] = UInt8.random(in: 0...255, using: &r) }
+            if let blob = try? PresetBlob(b) { _ = try? Preset.read(blob, name: "x", libraries[.amps]!) }
+        }
+    }
+
+    @Test func sectionOffsetsFollowTheirSections() throws {
+        func offsets(_ b: [UInt8]) throws -> [Int] {
+            let t = try MessagePack.decode(b, at: MessagePack.decode(b).end).value.bytes!
+            return stride(from: 0, to: 48, by: 4).map { Int(t[$0]) | Int(t[$0 + 1]) << 8 }
+        }
+        func ends(_ b: [UInt8]) throws -> [Int] {
+            var o = try MessagePack.decode(b, at: MessagePack.decode(b).end).end + 1
+            return try (0..<9).map { _ in o = try MessagePack.decode(b, at: MessagePack.decode(b, at: o).end).end; return o }
+        }
+        var r = Seeded(2)
+        let base = try PresetBlob(syntheticBase()), b = try randomPreset(libraries[.amps]!, &r).build(on: base, libraries[.amps]!, irMD5s: irMD5s).bytes
+        #expect(b.count != base.bytes.count)
+        let stored = try Array(offsets(b).prefix(9)), real = try ends(b)
+        #expect(stored == real)
+    }
+
+    @Test func stereoPlacementChecksTheStereoLoad() throws {
+        // the page checks a block's mono load and then puts in the stereo version; the app checks what goes in
+        let lib = libraries[.amps]!
+        let m = try #require(lib.models.filter { $0.hasMono && $0.hasStereo && !$0.isAmp }.max { $0.stereoLoad! - $0.monoLoad! < $1.stereoLoad! - $1.monoLoad! })
+        var p = Preset(firmware: .amps), slot = 0
+        while p.fitProblem(Preset.Block(m), at: .init(path: 0, slot: slot), lib) == nil, p.fitProblem(Preset.Block(m, stereo: true), at: .init(path: 0, slot: slot), lib) == nil {
+            try p.place(Preset.Block(m, stereo: true), at: .init(path: 0, slot: slot), lib)
+            slot += 1
+        }
+        #expect(throws: PresetError.self) { try p.place(Preset.Block(m, stereo: true), at: .init(path: 0, slot: slot), lib) }
+        #expect(p.load(lib).total <= 100)
+    }
+
+    @Test func aPresetTheUnitCannotTakeIsNotBuilt() throws {
+        let lib = libraries[.amps]!, base = try PresetBlob(syntheticBase())
+        var p = Preset(firmware: .amps)
+        #expect(throws: PresetError.self) { try p.build(on: base, lib) }                       // no blocks
+        let d = lib.models.first { $0.group == .distortion && $0.hasMono }!
+        try p.place(Preset.Block(d), at: .init(path: 0, slot: 0), lib)
+        #expect(p.problems(lib).isEmpty)
+        p[.init(path: 0, slot: 0)]!.footswitch = 1
+        p.commands = [.init(source: 6, type: 15, values: Array(repeating: [0, 0, 3, 3, 0, 0, 0], count: 4))]
+        #expect(throws: PresetError.self) { try p.build(on: base, lib) }                       // a switch used twice
+        p.commands = []
+        p.name = "A name that is far too long"
+        #expect(throws: PresetError.self) { try p.build(on: base, lib) }
+        p.name = "ok"
+        #expect(throws: PresetError.self) {                                                    // an empty IR slot
+            try p.place(Preset.Block(lib.models.first { $0.group == .ir }!), at: .init(path: 0, slot: 1), lib)
+            _ = try p.build(on: base, lib)
+        }
+    }
+
+    @Test func turningSnapshotBypassOffKeepsOneState() throws {
+        let lib = libraries[.amps]!, at = Preset.Place(path: 0, slot: 0)
+        var p = Preset(firmware: .amps)
+        try p.place(Preset.Block(lib.models[0]), at: at, lib)
+        p.selectSnapshot(2)
+        p.toggleBlock(at: at)
+        #expect(p[at]!.states == [true, true, false, true])
+        p.setSnapshotBypass(false, at: at)
+        #expect(p[at]!.states == [false, false, false, false])
+    }
+
+    @Test func negativeWholeNumbersPerSnapshot() throws {
+        let lib = libraries[.amps]!, at = Preset.Place(path: 0, slot: 0), base = try PresetBlob(syntheticBase())
+        var tried = 0
+        for m in lib.models {
+            for k in m.knobs where k.kind == .whole && k.min.double < 0 {
+                var p = Preset(firmware: .amps)
+                try p.place(Preset.Block(m), at: at, lib)
+                p[at]!.controllers[k.id] = .snapshots([k.min, k.max, .number(0), .number(-1)])
+                for s in 0..<4 {
+                    p.selectSnapshot(s)
+                    let back = try Preset.read(p.build(on: base, lib), name: p.name, lib).preset
+                    #expect(back[at] == p[at], "\(m.id) \(k.id) snapshot \(s + 1)")
+                }
+                tried += 1
+            }
+        }
+        #expect(tried > 0)
+    }
+
+    @Test func routingStaysAroundPathB() throws {
+        let lib = libraries[.amps]!
+        var p = Preset(firmware: .amps)
+        try p.place(Preset.Block(lib.models[0]), at: .init(path: 1, slot: 3), lib)
+        #expect(p.split == 4 && p.merge == 5)
+        p.setRouting(split: 9, merge: 1)
+        #expect(p.split == 4 && p.merge == 5)
+        p.setRouting(split: 1, merge: 10)
+        #expect(p.split == 1 && p.merge == 10)
+    }
+
+    @Test func changingFirmwareTakesOutWhatItLacks() throws {
+        var p = Preset(firmware: .amps)
+        let amps = libraries[.amps]!, amp = amps.models.first { $0.isAmp }!, dist = amps.models.first { $0.group == .distortion && $0.addedBy == nil }!
+        try p.place(Preset.Block(amp), at: .init(path: 0, slot: 0), amps)
+        try p.place(Preset.Block(dist), at: .init(path: 0, slot: 1), amps)
+        #expect(p.adapt(to: libraries[.stock]!) == 1)
+        #expect(p.blocks.map(\.model) == [dist.id] && p.firmware == .stock)
+    }
+}
+
+@Suite struct KeepingTests {
+    private let lib = libraries[.amps]!
+    private func preset() throws -> (Preset, PresetBlob) {
+        var p = Preset(firmware: .amps)
+        let wah = lib.models.first { $0.group == .wah && $0.hasMono }!, delay = lib.models.first { $0.group == .delay && $0.hasMono }!
+        let loop = lib.models.first { $0.blockType == FirmwareModel.loopType }!
+        try p.place(.init(wah), at: .init(path: 0, slot: 0), lib)
+        try p.place(.init(delay), at: .init(path: 0, slot: 1), lib)
+        try p.place(.init(loop), at: .init(path: 1, slot: 4), lib)
+        p[.init(path: 0, slot: 0)]!.pedal = PedalBypass(.exp1)
+        p[.init(path: 0, slot: 1)]!.footswitch = 2
+        p[.init(path: 1, slot: 4)]!.footswitch = 2
+        p[.init(path: 1, slot: 4)]!.values[Knob.trailsID] = .bool(true)
+        p.switches[1] = SwitchLook(label: "Wet", colour: 4, momentary: true)
+        return (p, try p.build(on: PresetBlob(syntheticBase()), lib))
+    }
+
+    @Test func readsAndFilesThemAll() throws {
+        let (p, blob) = try preset(), o = try Preset.read(blob, name: p.name, lib)
+        var back = o.preset
+        #expect(back.base == blob && o.notKept == [])
+        #expect(try Preset.open(back.fileData()) { libraries[$0]! }.preset == back)
+        #expect(try back.unitBytes(orOn: PresetBlob(syntheticBase()), lib) == blob)
+        back.base = nil
+        #expect(back == p)
+        // the pedal's entry as the unit has it (docs/hxedit-preset-format.md; 16 of Line 6's presets)
+        let e = try blob.body()[4]?[1]?[0]?[1]
+        #expect(e == .dict([0: .int(1), 1: .int(0), 2: .null, 3: .null, 4: .int(2), 5: .int(1), 9: .int(5), 10: .int(300), 11: .bool(false)]))
+    }
+
+    /// A label the unit gave, unlike the app's, stays on what still has its switch.
+    @Test func keepsTheUnitsLabels() throws {
+        var (_, blob) = try preset()
+        try blob.replace([3, 8, 1, 0, 11, 5], with: .cString("Unit's own"))
+        try blob.replace([3, 8, 1, 0, 10], with: .int(1))
+        func entry(_ b: PresetBlob, _ i: Int = 1) throws -> MPValue? { try b.body()[3]?[8]?[i] }
+        var p = try Preset.read(blob, name: "", lib).preset
+        let loop = Preset.Place(path: 1, slot: 4), other = try PresetBlob(syntheticBase())
+        p.toggleBlock(at: .init(path: 0, slot: 0))
+        #expect(try entry(p.unitBytes(orOn: other, lib)) == entry(blob))
+        p.toggleBlock(at: loop)
+        let off = try entry(p.unitBytes(orOn: other, lib))?[0]
+        #expect(off?[11]?[7] == .bool(false) && off?[11]?[5]?.text == "Unit's own" && off?[10] == .int(1) && off?[14]?.text == "Wet")
+        try p.move(loop, to: .init(path: 1, slot: 6))
+        let moved = try entry(p.unitBytes(orOn: other, lib))?[0]
+        #expect(moved?[11]?[8] == .int(18) && moved?[11]?[5]?.text == "Unit's own" && moved?[14]?.text == "Wet")
+        p[.init(path: 1, slot: 6)]!.footswitch = nil
+        p.clearUnusedSwitches()
+        #expect(p.switches[1].label == "Wet")                   // the delay still has it
+        p.remove(at: .init(path: 0, slot: 1))
+        p.clearUnusedSwitches()
+        #expect(p.switches[1] == SwitchLook())
+    }
+
+    /// Commands whose settings are in section 2 alone, as some of Line 6's presets have them.
+    @Test func keepsCommandsNobodyChanged() throws {
+        var (p, _) = try preset()
+        p.commands = [.init(source: 0, type: 5, values: Array(repeating: [0, 0, 0, 0, 0, 0, 0], count: 4))]
+        var blob = try p.build(on: PresetBlob(syntheticBase()), lib)
+        try blob.set([2, 1, 0, 2], to: 53)
+        var q = try Preset.read(blob, name: "", lib).preset
+        q.toggleBlock(at: .init(path: 0, slot: 0))
+        #expect(try q.unitBytes(orOn: blob, lib).body()[2] == blob.body()[2])
+        q.commands[0].type = 4
+        #expect(try q.unitBytes(orOn: blob, lib).body()[2]?[0]?[0] == .int(4))
+    }
+
+    /// The unit plays a snapshot that isn't marked as used with the current one's blocks.
+    @Test func unmarkedSnapshotsPlayTheCurrentBlocks() throws {
+        var (p, _) = try preset()
+        let at = Preset.Place(path: 0, slot: 1)
+        p[at]!.states = [false, true, true, true]
+        var blob = try p.build(on: PresetBlob(syntheticBase()), lib)
+        #expect(try Preset.read(blob, name: "", lib).preset[at]!.states == [false, true, true, true])
+        try blob.set([10, 10, 2, 0], to: false)
+        #expect(try Preset.read(blob, name: "", lib).preset[at]!.states == [false, true, false, true])
+    }
+}
+
+@Suite struct LiveChangeTests {
+    private let lib = libraries[.amps]!
+
+    /// Sending a split and merge at 0, as the preset the unit plays has them, crashed one.
+    @Test func neverSendsAPresetWithoutPlacesForTheSplit() throws {
+        var blob = try PresetBlob(syntheticBase())
+        try blob.set([0, 22, 11, 20, 15, 13], to: 0)
+        try blob.set([0, 22, 21, 20, 17, 13], to: 0)
+        let p = try Preset.read(running: blob, name: "", lib).preset
+        #expect(p.split == 1 && p.merge == 10)
+        #expect(try p.unitBytes(orOn: blob, lib) == PresetBlob(syntheticBase()))
+    }
+
+    /// Between any two presets: what goes over live, put into the one playing, leaves only what has to be applied.
+    @Test func whatGoesLiveAndWhatDoesnt() throws {
+        var r = Seeded(11), live = 0
+        for _ in 0..<150 {
+            let a = randomPreset(lib, &r)
+            var b = a
+            b.name = "Other"
+            var values = 0, toggles = 0
+            for p in b.places {
+                guard let block = b[p], let m = lib[block.model], !lib.isShortLooper(block) else { continue }
+                if r.chance(0.5) { b.toggleBlock(at: p); toggles += 1 }
+                guard let k = m.knobs.filter({ !$0.picksIR && lib.parameterIndex($0, of: block) != nil }).randomElement(using: &r) else { continue }
+                let v = randomValue(k, stereo: block.stereo, &r)
+                if Float(v.double) == Float(block.value(k).double) { continue }
+                b[p]!.values[k.id] = v
+                if case .snapshots(var all)? = b[p]!.controllers[k.id] { all[b.snapshot] = v; b[p]!.controllers[k.id] = .snapshots(all) }
+                values += 1
+            }
+            var playing = a
+            let d = b.differences(from: &playing, lib)
+            try #require(d.rest == nil && d.live.count == values + toggles, "\(d)")
+            live += d.live.count
+            playing.name = b.name
+            try #require(playing == b)
+            #expect(b.differences(from: &playing, lib).isEmpty)
+        }
+        #expect(live > 200)
+    }
+
+    @Test func whatHasToBeApplied() throws {
+        var a = Preset(firmware: .amps)
+        let at = Preset.Place(path: 0, slot: 2), delay = lib.models.first { $0.group == .delay && $0.hasMono && $0.hasStereo }!, k = delay.knobs.first { $0.kind == .decimal }!
+        try a.place(.init(delay), at: at, lib)
+        try a.place(.init(lib.models.first { $0.blockType == FirmwareModel.irType }!), at: .init(path: 0, slot: 5), lib)
+        let ir = lib[a[.init(path: 0, slot: 5)]!.model]!.knobs.first { $0.picksIR }!
+        func why(_ change: (inout Preset) throws -> Void) rethrows -> String? {
+            var b = a, playing = a
+            try change(&b)
+            return b.differences(from: &playing, lib).rest
+        }
+        #expect(try why { try $0.move(at, to: .init(path: 0, slot: 3)) } == "the blocks")
+        #expect(try why { try $0.setStereo(true, at: at, lib) } == "the blocks")
+        #expect(why { $0.selectSnapshot(1) } == "another snapshot")
+        #expect(why { $0[at]!.footswitch = 1 }?.contains("on and off") == true)
+        #expect(why { $0[at]!.pedal = PedalBypass(.exp1) }?.contains("on and off") == true)
+        #expect(why { $0.setController(.exp1, of: k, at: at, lib) }?.contains("knobs") == true)
+        #expect(why { $0.setRouting(merge: 4) } == "the split and merge")
+        #expect(why { $0.mergeValues["Level"] = .number(-3) } == "the split and merge")
+        #expect(why { $0.snapshotNames[0] = "X" } == "snapshot names")
+        #expect(why { $0.switches[0].label = "X" } == "footswitch labels")
+        #expect(why { $0.setValue(.number(7), of: ir, at: .init(path: 0, slot: 5), lib) }?.contains(ir.name) == true)
+        #expect(why { $0.name = "X" } == nil)
+    }
+}

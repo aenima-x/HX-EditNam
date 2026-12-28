@@ -1,0 +1,42 @@
+import AppKit
+import HXCore
+import SwiftUI
+
+/// Pictures of the models, when the app was built with them (Tools/get_artwork.js).
+@MainActor final class Artwork {
+    static let shared = Artwork(folder: ProcessInfo.processInfo.environment["HX_ARTWORK"].map { URL(filePath: $0) } ?? Bundle.main.resourceURL?.appending(path: "Artwork"))
+    private let folder: URL?
+    /// By the firmware's name and the one it shows: hx-effects-nam-lite's effects go by a stock model's name, not by its looks.
+    private let files: [String: String]
+    private var images: [String: NSImage] = [:]
+
+    init(folder: URL?) {
+        self.folder = folder
+        files = folder.flatMap { try? Data(contentsOf: $0.appending(path: "models.json")) }.flatMap { try? JSONDecoder().decode([String: String].self, from: $0) } ?? [:]
+    }
+    func image(of m: EffectModel, _ lib: ModelLibrary) -> NSImage? {
+        for name in [m.monoName, m.stereoName].compactMap({ $0 }) {
+            guard let shown = lib.table[name]?.display, let file = files["\(name)|\(shown)"] else { continue }
+            if let i = images[file] { return i }
+            guard let folder, let i = NSImage(contentsOf: folder.appending(path: "models").appending(path: file)) else { continue }
+            images[file] = i
+            return i
+        }
+        return nil
+    }
+}
+
+/// A model's picture, or its group's icon.
+struct ModelIcon: View {
+    @Environment(Editor.self) private var editor
+    let model: EffectModel, size: CGFloat
+    /// The size of the group's icon, where there is no picture.
+    let symbolSize: CGFloat
+    var body: some View {
+        Group {
+            if let i = Artwork.shared.image(of: model, editor.lib) { Image(nsImage: i).resizable().interpolation(.high).scaledToFit() }
+            else { GroupIcon(group: model.group, size: symbolSize) }
+        }
+        .frame(width: size, height: size)
+    }
+}

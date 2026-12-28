@@ -1,0 +1,110 @@
+import HXCore
+import SwiftUI
+
+@main struct HXBuilderApp: App {
+    @NSApplicationDelegateAdaptor private var delegate: AppDelegate
+
+    var body: some Scene {
+        Window("HX Preset Builder", id: "main") {
+            if let app = delegate.app { MainView().environment(app).environment(app.editor).environment(app.unit) } else {
+                ContentUnavailableView("The app's model data is missing", systemImage: "exclamationmark.triangle", description: Text("Install the app again."))
+            }
+        }
+        .defaultSize(width: 1320, height: 860)
+        .commands { if let app = delegate.app { MenuCommands(app: app, editor: app.editor, unit: app.unit) } }
+        Window("TONE3000", id: ToneWindow.id) {
+            if let app = delegate.app { ToneWindow().environment(app.tones).environment(app.unit) }
+        }
+        .defaultSize(width: 980, height: 700).defaultLaunchBehavior(.suppressed)
+    }
+}
+
+@MainActor final class AppDelegate: NSObject, NSApplicationDelegate {
+    let app = try? AppController.standard()
+
+    func applicationDidFinishLaunching(_: Notification) {
+        NSApp.setActivationPolicy(.regular)                     // when run without its bundle
+        NSWindow.allowsAutomaticWindowTabbing = false
+        guard let app else { return }
+        Task { await app.unit.watch() }
+    }
+    func applicationShouldTerminateAfterLastWindowClosed(_: NSApplication) -> Bool { true }
+    func application(_: NSApplication, open urls: [URL]) { if let u = urls.first { app?.open(file: u) } }
+
+    /// Waits for a reading to end properly, or a preset to arrive: quitting halfway can leave the unit's USB stuck, or a
+    /// slot damaged.
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard let app else { return .terminateNow }
+        app.saveDraft(now: true)
+        guard app.unit.isBusy || app.live.isOn else { return .terminateNow }
+        Task {
+            await app.unit.stop()
+            sender.reply(toApplicationShouldTerminate: true)
+        }
+        return .terminateLater
+    }
+}
+
+struct MenuCommands: Commands {
+    @Environment(\.openWindow) private var openWindow
+    let app: AppController, editor: Editor, unit: UnitLibrary
+
+    var body: some Commands {
+        CommandGroup(replacing: .newItem) {
+            Button("New Preset") { app.new() }.keyboardShortcut("n")
+            Button("Open…") { app.openFile() }.keyboardShortcut("o")
+        }
+        CommandGroup(replacing: .saveItem) {
+            Button("Save") { app.save() }.keyboardShortcut("s")
+            Button("Save As…") { app.save(as: true) }.keyboardShortcut("s", modifiers: [.command, .shift])
+            Divider()
+            Button("Export for HX Edit…") { app.exportHelix() }.disabled(editor.preset.blocks.isEmpty)
+        }
+        CommandMenu("Block") {
+            let place = editor.selectedPlace, has = editor.selectedBlock != nil
+            Button("Turn On or Off") { place.map(editor.toggle) }.keyboardShortcut("b").disabled(!has)
+            Button("Move Left") { shift(-1) }.keyboardShortcut(.leftArrow, modifiers: [.command, .option]).disabled(!has || place?.slot == 0)
+            Button("Move Right") { shift(1) }.keyboardShortcut(.rightArrow, modifiers: [.command, .option]).disabled(!has || place?.slot == Preset.slots - 1)
+            Button("Move to the Other Path") { place.map { editor.move($0, to: .init(path: 1 - $0.path, slot: $0.slot)) } }
+                .keyboardShortcut(place?.path == 1 ? .upArrow : .downArrow, modifiers: [.command, .option]).disabled(!has)
+            Divider()
+            Button("Copy Block") { place.map(editor.copy) }.keyboardShortcut("c", modifiers: [.command, .shift]).disabled(!has)
+            Button("Paste Block") { place.map { editor.paste(at: $0) } }.keyboardShortcut("v", modifiers: [.command, .shift]).disabled(place == nil || editor.copied == nil)
+            Divider()
+            Button("Reset Block") { place.map(editor.reset) }.disabled(!has)
+            Button("Remove Block") {
+                // while typing, it is the text's own shortcut
+                if let text = NSApp.keyWindow?.firstResponder as? NSTextView { text.deleteToBeginningOfLine(nil) } else { place.map(editor.remove) }
+            }.keyboardShortcut(.delete).disabled(!has)
+        }
+        CommandMenu("Snapshot") {
+            ForEach(editor.preset.snapshotNames.indices, id: \.self) { i in
+                Toggle(editor.preset.snapshotNames[i], isOn: Binding { editor.preset.snapshot == i } set: { _ in editor.selectSnapshot(i) })
+                    .keyboardShortcut(KeyEquivalent(Character("\(i + 1)")))
+            }
+        }
+        CommandMenu("Unit") {
+            Button("Send to Unit…") { app.showsSending = true }.keyboardShortcut("u").disabled(!app.canSend)
+            Divider()
+            Toggle("Live Editing", isOn: Binding { app.live.isOn } set: { _ in Task { await app.toggleLive() } }).keyboardShortcut("l").disabled(!app.canGoLive)
+            Button("Apply to the Slot") { Task { await app.apply() } }.keyboardShortcut(.return).disabled(!app.live.isOn || app.live.isInStep || unit.isBusy)
+            Button("Save in the Slot") { Task { await app.saveLive() } }.disabled(!app.live.isInStep || unit.isBusy)
+            Divider()
+            Button("Read Presets") { Task { await app.readUnit() } }.keyboardShortcut("r").disabled(!unit.isConnected || unit.isBusy)
+            Button("Back Up Presets…") { Task { await app.backUp() } }.disabled(!unit.isConnected || unit.isBusy)
+            Divider()
+            Button("Captures from TONE3000…") { openWindow(id: ToneWindow.id) }.keyboardShortcut("t")
+            Divider()
+            Button("Open Backup…") { app.openBackup() }
+            Button("Show Replaced Presets") { app.showReplaced() }
+        }
+        CommandGroup(before: .sidebar) {
+            Toggle("Command Center", isOn: Bindable(app).showsCommands).keyboardShortcut("k")
+            Toggle("Real Gear Names", isOn: Bindable(editor).realNames)
+        }
+    }
+    private func shift(_ n: Int) {
+        guard let p = editor.selectedPlace, (0..<Preset.slots).contains(p.slot + n) else { return }
+        editor.move(p, to: .init(path: p.path, slot: p.slot + n))
+    }
+}

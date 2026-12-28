@@ -1,0 +1,251 @@
+import AppKit
+import HXCore
+import HXUSB
+import Observation
+import UniformTypeIdentifiers
+
+/// Opening, saving and quitting: what needs both the editor and the unit's presets, or a panel.
+@MainActor @Observable final class AppController {
+    let editor: Editor, unit: UnitLibrary, live: LiveEditing
+    /// Made when its window opens: it looks for the sign-in in the Keychain.
+    @ObservationIgnored private(set) lazy var tones = ToneLibrary(unit: unit, folder: replacedFolder)
+    /// The sidebar's row that is open in the editor.
+    private(set) var openRow: Int?
+    private(set) var file: URL?
+    /// Asks before changes are lost; true to go on. The tests answer for themselves.
+    @ObservationIgnored var confirm: (AppController) -> Bool = { $0.askToSave() }
+    /// The sheet for sending the preset to the unit.
+    var showsSending = false
+    /// Command Center, in place of the chain.
+    var showsCommands = false
+    @ObservationIgnored private let draftFile: URL?
+    /// Where what was replaced on the unit is kept.
+    @ObservationIgnored let replacedFolder: URL?
+    @ObservationIgnored private var draftTask: Task<Void, Never>?
+
+    init(editor: Editor, unit: UnitLibrary, draftFile: URL? = nil, replacedFolder: URL? = nil) {
+        self.editor = editor; self.unit = unit; self.draftFile = draftFile; self.replacedFolder = replacedFolder
+        live = unit.liveEditing(editor)
+        live.followed = { [weak self] slot in
+            guard let self else { return }
+            unit.nowPlaying(slot)
+            file = nil
+            openRow = unit.source == .unit ? slot : nil
+        }
+        if let d = draftFile.flatMap({ try? Data(contentsOf: $0) }), let draft = try? JSONDecoder().decode(Editor.Draft.self, from: d) {
+            editor.restore(draft)
+        }
+    }
+    static func standard() throws -> AppController {
+        let dir = URL.applicationSupportDirectory.appending(path: "HX Preset Builder")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return AppController(editor: Editor(catalog: try .bundled()), unit: UnitLibrary(), draftFile: dir.appending(path: "draft.json"),
+                             replacedFolder: dir.appending(path: "Replaced Presets"))
+    }
+
+    // MARK: Presets
+
+    func open(row: Int) {
+        // live, the unit goes to it too, and the editor follows
+        if live.isOn, unit.source == .unit {
+            if row != live.slot, unit.presets.first(where: { $0.id == row })?.bytes != nil, canLeave() { live.load(row) }
+            return
+        }
+        guard row != openRow, let p = unit.presets.first(where: { $0.id == row }), let bytes = p.bytes, canLeave() else { return }
+        attempt {
+            try editor.open(bytes, name: p.entry.name, slot: p.id)
+            openRow = row; file = nil
+        }
+    }
+    func new() {
+        guard canLeave() else { return }
+        editor.new()
+        openRow = nil; file = nil
+    }
+    func openFile() {
+        guard let url = pick("Open a preset saved by this app or the web preset builder, or an .hlx from HX Edit.", [.json, .helix]) else { return }
+        open(file: url)
+    }
+    func open(file url: URL) {
+        guard canLeave() else { return }
+        attempt {
+            let isHelix = url.pathExtension.lowercased() == "hlx"
+            try editor.open(file: Data(contentsOf: url), isHelix: isHelix)
+            openRow = nil; file = isHelix ? nil : url           // saving makes a file of the app's own
+        }
+    }
+    @discardableResult func save(as new: Bool = false) -> Bool {
+        guard let url = new ? nil : file ?? nil else {
+            guard let url = place("\(editor.preset.name).json", "Save Preset") else { return false }
+            return write(url)
+        }
+        return write(url)
+    }
+    func write(_ url: URL) -> Bool {
+        attempt {
+            try editor.fileData().write(to: url, options: .atomic)
+            editor.markSaved()
+            file = url
+        }
+    }
+
+    /// An .hlx for HX Edit, after telling what it can't hold.
+    func exportHelix() {
+        attempt {
+            let (data, leftOut) = try editor.preset.helixFile(editor.lib)
+            if !leftOut.isEmpty {
+                let a = NSAlert()
+                a.messageText = "HX Edit's files can't hold all of this preset"
+                a.informativeText = "Left out: \(leftOut.joined(separator: "; ")).\n\nSave keeps everything, in a file for this app and the web preset builder."
+                a.addButton(withTitle: "Export Without Them"); a.addButton(withTitle: "Cancel")
+                guard a.runModal() == .alertFirstButtonReturn else { return }
+            }
+            guard let url = place("\(editor.preset.name).hlx", "Export for HX Edit", .helix) else { return }
+            try data.write(to: url, options: .atomic)
+            editor.say("Exported \(url.lastPathComponent).")
+        }
+    }
+
+    // MARK: Sending
+
+    var canSend: Bool { unit.isConnected && unit.source == .unit && !unit.isBusy }
+    /// Where the preset would go when nobody says otherwise: back to its slot, or to the first empty one.
+    var suggestedSlot: Int? {
+        if openRow != nil, let s = editor.preset.unitSlot, unit.presets.contains(where: { $0.id == s }) { return s }
+        return unit.presets.first { $0.bytes == nil }?.id ?? unit.presets.first?.id
+    }
+
+    /// Stores the preset in a slot of the unit, keeping a copy of what it replaces. Throws what went wrong.
+    func send(to slot: Int, loads: Bool) async throws {
+        guard let there = unit.presets.first(where: { $0.id == slot }), let folder = replacedFolder else { throw USBError.refused("There's nowhere to keep a copy of what would be replaced.") }
+        let preset = editor.preset
+        let sent = try await unit.send(Sending(preset, editor.lib, to: slot, replacing: there.bytes, loads: loads), keepCopy: Self.copy(there.entry, in: folder))
+        editor.markSent(preset, as: sent.bytes, in: slot)
+        openRow = slot
+        let at = PresetEntry.slot(slot)
+        editor.say(sent.loadProblem.map { "Stored in \(at), but it isn't playing: \($0)" } ?? (sent.loaded ? "Stored in \(at), and playing." : "Stored in \(at)."))
+    }
+    private static func copy(_ entry: PresetEntry, in folder: URL) -> @Sendable ([UInt8]) throws -> Void {
+        { bytes in
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            let time = Date.now.formatted(.verbatim("\(year: .defaultDigits)-\(month: .twoDigits)-\(day: .twoDigits) \(hour: .twoDigits(clock: .twentyFourHour, hourCycle: .zeroBased)).\(minute: .twoDigits).\(second: .twoDigits)", timeZone: .current, calendar: .init(identifier: .gregorian)))
+            let name = "\(time) \(entry.slot) \(entry.name).json".replacing(/[\/:]/, with: "-")
+            try Backup([.init(entry, bytes)], why: "replaced by another preset").fileData().write(to: folder.appending(path: name), options: .withoutOverwriting)
+        }
+    }
+
+    // MARK: Live
+
+    var canGoLive: Bool { live.isOn || canSend }
+    func toggleLive() async {
+        if live.isOn { return await live.stop() }
+        if canLeave() { live.start() }
+    }
+    /// Stores the editor's preset in the slot the unit plays, and loads it again.
+    func apply() async {
+        guard let slot = live.slot, confirmApply(slot) else { return }
+        do { try await send(to: slot, loads: true) } catch { editor.say(error.localizedDescription) }
+    }
+    /// Stores what the unit plays, live changes included.
+    func saveLive() async {
+        guard live.isInStep, let slot = live.slot, let folder = replacedFolder, let there = unit.presets.first(where: { $0.id == slot }) else { return }
+        let preset = editor.preset, name = Sending(preset, editor.lib, to: slot, replacing: nil, loads: false).name
+        do {
+            let bytes = try await unit.savePlaying(as: name, in: slot, keepCopy: Self.copy(there.entry, in: folder))
+            editor.markSent(preset, as: bytes, in: slot)
+            editor.say("Saved in \(PresetEntry.slot(slot)).")
+        } catch { editor.say(error.localizedDescription) }
+    }
+    private static let applies = "appliesWithoutAsking"
+    private func confirmApply(_ slot: Int) -> Bool {
+        if UserDefaults.standard.bool(forKey: Self.applies) { return true }
+        let a = NSAlert(), at = PresetEntry.slot(slot)
+        a.messageText = "Store this preset in \(at) and load it again?"
+        a.informativeText = "It replaces what \(at) holds, of which a copy is kept, and the sound stops for a moment."
+        a.showsSuppressionButton = true
+        a.addButton(withTitle: "Apply"); a.addButton(withTitle: "Cancel")
+        guard a.runModal() == .alertFirstButtonReturn else { return false }
+        if a.suppressionButton?.state == .on { UserDefaults.standard.set(true, forKey: Self.applies) }
+        return true
+    }
+    func showReplaced() {
+        guard let f = replacedFolder else { return }
+        try? FileManager.default.createDirectory(at: f, withIntermediateDirectories: true)
+        NSWorkspace.shared.open(f)
+    }
+
+    // MARK: Backups
+
+    func backUp() async {
+        await unit.read()
+        guard unit.source == .unit, unit.state == .idle else { return }
+        openRowStillMatches()
+        let day = Date.now.formatted(.iso8601.year().month().day())
+        guard let url = place("hx-effects-presets-backup-\(day).json", "Back Up Presets") else { return }
+        attempt {
+            try unit.backup().write(to: url, options: .atomic)
+            editor.say("Backed up \(unit.presets.filter { $0.bytes != nil }.count) presets.")
+        }
+    }
+    func openBackup() {
+        guard let url = pick("Open a backup of the unit's presets.") else { return }
+        attempt {
+            try unit.open(backup: Data(contentsOf: url), name: url.deletingPathExtension().lastPathComponent)
+            openRow = nil
+        }
+    }
+    func readUnit() async {
+        if case .file = unit.source { openRow = nil }
+        await unit.read()
+        openRowStillMatches()
+    }
+    /// A slot that now holds another preset isn't the one in the editor.
+    private func openRowStillMatches() {
+        if let r = openRow, unit.presets.first(where: { $0.id == r })?.bytes == nil { openRow = nil }
+    }
+
+    // MARK: Leaving
+
+    private func canLeave() -> Bool { !editor.hasChanges || confirm(self) }
+    private func askToSave() -> Bool {
+        let a = NSAlert()
+        a.messageText = "Save the changes to “\(editor.preset.name)”?"
+        a.informativeText = "They'll be lost if you open another preset without saving them."
+        for b in ["Save…", "Don't Save", "Cancel"] { a.addButton(withTitle: b) }
+        switch a.runModal() {
+        case .alertFirstButtonReturn: return save()
+        case .alertSecondButtonReturn: return true
+        default: return false
+        }
+    }
+
+    /// What's in the editor is kept as it is for the next launch, so quitting doesn't ask.
+    func saveDraft(now: Bool = false) {
+        guard let draftFile else { return }
+        draftTask?.cancel()
+        if now { try? JSONEncoder().encode(editor.draft).write(to: draftFile, options: .atomic); return }
+        draftTask = Task {
+            try? await Task.sleep(for: .seconds(1))
+            if !Task.isCancelled { saveDraft(now: true) }
+        }
+    }
+
+    @discardableResult private func attempt(_ work: () throws -> Void) -> Bool {
+        do { try work(); return true } catch { editor.say(error.localizedDescription); return false }
+    }
+    private func pick(_ message: String, _ types: [UTType] = [.json]) -> URL? {
+        let p = NSOpenPanel()
+        p.allowedContentTypes = types; p.message = message
+        return p.runModal() == .OK ? p.url : nil
+    }
+    private func place(_ name: String, _ title: String, _ type: UTType = .json) -> URL? {
+        let p = NSSavePanel()
+        p.allowedContentTypes = [type]; p.nameFieldStringValue = name.replacing("/", with: "-"); p.title = title
+        return p.runModal() == .OK ? p.url : nil
+    }
+}
+
+extension UTType {
+    /// HX Edit's preset files.
+    static let helix = UTType(filenameExtension: "hlx") ?? .data
+}

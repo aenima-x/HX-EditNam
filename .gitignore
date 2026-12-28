@@ -1,0 +1,16 @@
+# The original project, cloned here to compare with (README.md)
+/hx-effects-nam-lite/
+
+.build/
+.swiftpm/
+xcuserdata/
+.DS_Store
+DerivedData/
+
+# Backups hold preset dumps: never commit them
+*backup*.json
+
+build/
+
+# HX Edit's pictures (Tools/get_artwork.js) are Line 6's: never commit them
+Artwork/
