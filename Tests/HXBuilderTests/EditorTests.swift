@@ -580,13 +580,15 @@ extension Windows { @MainActor @Suite(.serialized) struct Pictures {
         for signedIn in [false, true] {
             let t = try await ToneSetUp(signedIn: signedIn)
             if signedIn {
+                // names as long as real ones
+                t.answers["/models"]!.1 = t.answers["/models"]!.1.replacing("Clean", with: "Fender Twin Reverb Clean - SM57 KSM137").replacing("Crunch", with: "Fender Twin Reverb Crunch - SM57 KSM137")
                 await t.tones.start(); await t.tones.open(7)
                 await t.tones.audition(t.tones.captures![0]); await t.tones.audition(t.tones.captures![1])
             }
-            let w = NSWindow(contentRect: .init(x: 0, y: 0, width: 980, height: 700), styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+            let w = NSWindow(contentRect: .init(x: 0, y: 0, width: ToneWindow.size.width, height: ToneWindow.size.height), styleMask: [.titled], backing: .buffered, defer: false)
             w.isReleasedWhenClosed = false
             w.contentView = NSHostingView(rootView: ToneWindow().environment(t.tones).environment(t.app.unit))
-            w.setContentSize(.init(width: 980, height: 700))
+            w.setContentSize(ToneWindow.size)
             w.orderFrontRegardless()
             try await Task.sleep(for: .seconds(1.5))
             try NSBitmapImageRep(cgImage: try #require(picture(of: w))).representation(using: .png, properties: [:])!.write(to: dir.appending(path: signedIn ? "tones.png" : "welcome.png"))

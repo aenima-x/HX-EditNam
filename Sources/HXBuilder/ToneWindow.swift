@@ -6,13 +6,16 @@ import SwiftUI
 struct ToneWindow: View {
     @Environment(ToneLibrary.self) private var tones
     static let id = "tone3000"
+    /// The window's only size: everything fits, but for long lists, which scroll.
+    static let size = CGSize(width: 1000, height: 720)
 
     var body: some View {
         Group {
             if tones.isSignedIn {
-                HSplitView {
-                    ToneList().frame(minWidth: 280, idealWidth: 340, maxWidth: 460, maxHeight: .infinity)
-                    ToneDetail().frame(minWidth: 420, maxWidth: .infinity, maxHeight: .infinity)
+                HStack(spacing: 0) {
+                    ToneList().frame(width: 340)
+                    Divider()
+                    ToneDetail().frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             } else { Welcome() }
         }
@@ -25,7 +28,7 @@ struct ToneWindow: View {
             }
             .font(.caption).padding(.horizontal, 14).padding(.vertical, 8).background(.bar)
         }
-        .frame(minWidth: 760, minHeight: 520)
+        .frame(width: Self.size.width, height: Self.size.height)
         .task { await tones.start() }
     }
 }
@@ -163,9 +166,9 @@ private struct ToneDetail: View {
     }
     @ViewBuilder private var listening: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack {
+            VStack(alignment: .leading, spacing: 4) {
                 SlotPicker(title: "Listen in slot", slot: Bindable(tones).slot)
-                Text("Set NAM A2 Lite's Model to \(tones.slot)").font(.caption).foregroundStyle(.secondary)
+                Text("Set NAM A2 Lite's Model to \(tones.slot).").font(.caption).foregroundStyle(.secondary)
             }
             if !unit.isConnected { Text("Plug in the HX Effects, with HX Edit closed, to hear captures.").font(.callout).foregroundStyle(.secondary) }
             else if unit.irEntries == nil { Text("Read the unit's presets first (Unit > Read Presets).").font(.callout).foregroundStyle(.secondary) }
@@ -186,7 +189,7 @@ private struct SlotPicker: View {
         Picker(title, selection: $slot) {
             ForEach(SlotCapture.slots, id: \.self) { n in Text(verbatim: "\(n)  \(unit.irs == nil ? "" : unit.irs![n] ?? "(empty)")").tag(n) }
         }
-        .fixedSize()
+        .frame(maxWidth: .infinity, alignment: .leading)           // a long name is cut, not what is beside it
     }
 }
 
@@ -201,13 +204,14 @@ private struct Keeper: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             (Text("Hearing ") + Text(verbatim: heard.capture.name).bold() + Text(verbatim: " from \(heard.tone.title) by \(heard.tone.creator)")).font(.callout)
-            HStack {
-                TextField("Name on the unit", text: $name).textFieldStyle(.roundedBorder).frame(maxWidth: 220)
-                SlotPicker(title: "Keep in", slot: $slot)
-                Button("Keep") { Task { await tones.keep(in: slot, as: name) } }.disabled(!tones.canSend || slot == heard.slot || name.trimmingCharacters(in: .whitespaces).isEmpty)
-            }
+                .fixedSize(horizontal: false, vertical: true)
+            LabeledContent("Name on the unit") { TextField("Name on the unit", text: $name).labelsHidden().textFieldStyle(.roundedBorder) }
             // what the knob has room for
             Text(verbatim: "NAM's Model knob shows “\(name.prefix(9))”.").font(.caption).foregroundStyle(.secondary)
+            HStack {
+                SlotPicker(title: "Keep in", slot: $slot)
+                Button("Keep") { Task { await tones.keep(in: slot, as: name) } }.disabled(!tones.canSend || slot == heard.slot || name.trimmingCharacters(in: .whitespaces).isEmpty).fixedSize()
+            }
         }
         .onAppear {
             name = heard.capture.name

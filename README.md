@@ -126,7 +126,8 @@ settings, with `hx-preset-builder://callback` as redirect address if it asks for
   that HX Edit imports.
 - Captures aren't saved on the Mac.
 
-Tested against a made-up TONE3000 and a made-up unit only.
+Signing in, listening to a capture and keeping it in a slot have been done with the real TONE3000 and a real unit. The tests use
+made-up ones.
 
 ## The command line tool
 

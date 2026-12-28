@@ -19,13 +19,13 @@ import Synchronization
     static let api = URL(string: "https://www.tone3000.com/api/v1")!, scheme = "hx-preset-builder", redirect = "hx-preset-builder://callback"
     private let store: Store
     private let fetch: (URLRequest) async throws -> (Data, URLResponse)
-    private let browse: (URL) async throws -> URL
+    private let browse: @MainActor (URL) async throws -> URL
     private let key: () -> String
     private var tokens: Tokens?
     private var refreshing: Task<Void, Error>?
 
     init(key: @escaping () -> String, store: Store = .keychain, fetch: @escaping (URLRequest) async throws -> (Data, URLResponse) = { try await URLSession.shared.data(for: $0) },
-         browse: @escaping (URL) async throws -> URL = { try await SignInWindow().open($0) }) {
+         browse: @escaping @MainActor (URL) async throws -> URL = { try await SignInWindow().open($0) }) {
         self.key = key; self.store = store; self.fetch = fetch; self.browse = browse
         tokens = store.load().flatMap { try? JSONDecoder().decode(Tokens.self, from: $0) }
     }

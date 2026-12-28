@@ -15,7 +15,7 @@ import SwiftUI
         Window("TONE3000", id: ToneWindow.id) {
             if let app = delegate.app { ToneWindow().environment(app.tones).environment(app.unit) }
         }
-        .defaultSize(width: 980, height: 700).defaultLaunchBehavior(.suppressed)
+        .windowResizability(.contentSize).defaultLaunchBehavior(.suppressed)
     }
 }
 

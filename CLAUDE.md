@@ -65,7 +65,5 @@ The project is GPL-3.0-or-later and derives from the original: keep the credits 
 
 Update this list as things get tested.
 
-- TONE3000 sign-in, and its real answers.
-- Storing a capture in an IR slot of a real unit.
 - Opening in HX Edit an `.hlx` exported by the app.
 - Command Center kinds the app marks "Not checked on a unit yet" (`CommandKind.isChecked`).
