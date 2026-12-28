@@ -21,7 +21,8 @@ struct ToneWindow: View {
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             HStack {
-                Text("Powered by").foregroundStyle(.secondary) + Text(" ") + Text("[TONE3000](https://www.tone3000.com)")
+                Text("Powered by").foregroundStyle(.secondary)
+                Link(destination: URL(string: "https://www.tone3000.com")!) { ToneLogo(width: 92) { Text("TONE3000") } }
                 Spacer()
                 if let n = tones.user?.username { Text("@\(n)").foregroundStyle(.secondary) }
                 if tones.isSignedIn { Button("Sign Out") { tones.signOut() }.buttonStyle(.link) }
@@ -33,13 +34,22 @@ struct ToneWindow: View {
     }
 }
 
+/// TONE3000's logo, or its name when the app was built without pictures.
+private struct ToneLogo<Name: View>: View {
+    let width: CGFloat
+    @ViewBuilder let name: Name
+    var body: some View {
+        if let i = Artwork.shared.toneLogo { Image(nsImage: i).resizable().scaledToFit().frame(width: width).accessibilityLabel("TONE3000") } else { name }
+    }
+}
+
 private struct Welcome: View {
     @Environment(ToneLibrary.self) private var tones
     @State private var key = ""
 
     var body: some View {
         VStack(spacing: 16) {
-            Text("TONE3000").font(.largeTitle.weight(.bold))
+            ToneLogo(width: 360) { Text("TONE3000").font(.largeTitle.weight(.bold)) }.padding(.bottom, 6)
             Text("Neural Amp Modeler captures of real amps and pedals, made by musicians everywhere. Sign in, pick a tone, and hear its captures on your HX Effects while you play.")
                 .multilineTextAlignment(.center).foregroundStyle(.secondary)
             if tones.key.isEmpty {

@@ -238,7 +238,8 @@ private func place(_ path: Int, _ slot: Int) -> Preset.Place { .init(path: path,
 }
 
 /// The app on a made-up unit with presets in 1A and 1C, playing 1C.
-@MainActor func start() async throws -> (AppController, FakeUnit, URL) {
+/// `isLive`: live editing goes on by itself, as in the app.
+@MainActor func start(isLive: Bool = false) async throws -> (AppController, FakeUnit, URL) {
     let u = FakeUnit(), base = try PresetBlob(syntheticBase()), lib = newEditor().lib
     for (i, g) in [(0, ModelGroup.eq), (2, .delay)] {
         var p = Preset(firmware: .amps)
@@ -247,12 +248,66 @@ private func place(_ path: Int, _ slot: Int) -> Preset.Place { .init(path: path,
     }
     let folder = URL.temporaryDirectory.appending(path: "hx-\(UUID())")
     let a = AppController(editor: newEditor(), unit: UnitLibrary(unit: HXUnit { u }), replacedFolder: folder)
+    a.staysLive = isLive
     await a.unit.read()
+    a.unitRuns(.amps); a.showsFirmware = false
     return (a, u, folder)
 }
 
 /// Sending, from the app to a made-up unit.
 @MainActor @Suite struct SendingTests {
+    /// Nothing goes to a unit before the person says what it runs, and each unit is asked about once.
+    @Test func asksForTheFirmwareOfEachUnit() async throws {
+        final class Plugged: @unchecked Sendable { var serial: Result<String, USBError> = .success("A") }
+        let plugged = Plugged(), (made, u, folder) = try await start()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let e = newEditor()
+        func app() -> AppController {
+            let a = AppController(editor: Editor(catalog: catalog, defaults: e.defaults), unit: UnitLibrary(unit: HXUnit(connect: { u }, identify: { try plugged.serial.get() })), replacedFolder: folder)
+            a.staysLive = false
+            return a
+        }
+        _ = made
+        var a = app()
+        #expect(a.unit.look() && a.showsFirmware && a.unitFirmware == nil)
+        await a.unit.read()
+        a.showsFirmware = false
+        a.askWhereToSend()
+        #expect(a.showsFirmware && !a.showsSending)
+        a.showsFirmware = false
+        await a.toggleLive()
+        #expect(a.showsFirmware && !a.live.isOn)
+        let writes = { u.requests.filter { [8, 20, 71, 255].contains($0) } }
+        await #expect(throws: USBError.self) { try await a.send(to: 126, loads: true) }
+        #expect(writes() == [])
+
+        a.unitRuns(.stock)
+        #expect(a.editor.firmware == .stock && a.firmwareProblem == nil)
+        // the same unit again, in another launch
+        a = app()
+        a.unit.look()
+        #expect(a.unitFirmware == .stock && a.editor.firmware == .stock && !a.showsFirmware && !a.unit.look())
+        // a preset for another firmware doesn't go
+        await a.unit.read()
+        a.editor.firmware = .amps
+        await #expect(throws: USBError.self) { try await a.send(to: 126, loads: true) }
+        a.unitRuns(.stock)
+        // another unit in its place, before the app has noticed
+        plugged.serial = .success("B")
+        await #expect(throws: USBError.self) { try await a.send(to: 126, loads: true) }
+        #expect(writes() == [] && a.unit.look() && a.unitFirmware == nil && a.showsFirmware)
+        // units without a number are asked about every time
+        plugged.serial = .success("")
+        a.showsFirmware = false
+        #expect(a.unit.look() && a.showsFirmware)
+        a.unitRuns(.amps)
+        a = app()
+        a.unit.look()
+        #expect(a.unitFirmware == nil && a.showsFirmware)
+        // another model
+        plugged.serial = .failure(.otherModel("HX Stomp"))
+        #expect(!a.unit.look() && a.unit.otherModel == "HX Stomp" && !a.unit.isConnected && !a.canSend && a.unit.serial == nil)
+    }
     @Test func changesTheUnitsLevels() async throws {
         let (a, u, folder) = try await start()
         defer { try? FileManager.default.removeItem(at: folder) }
@@ -434,6 +489,126 @@ private func place(_ path: Int, _ slot: Int) -> Preset.Place { .init(path: path,
         await a.live.stop()
     }
 
+    private let writes = [8, 20, 30, 41, 71, 255]
+    @Test func goesOnByItself() async throws {
+        let (a, u, folder) = try await start(isLive: true), e = a.editor
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try await wait("live") { a.live.isInStep }
+        #expect(a.openRow == 2 && e.preset.name == "Preset 2" && !e.hasChanges && !u.requests.contains(where: writes.contains))
+        // off, it stays off
+        await a.toggleLive()
+        await a.readUnit()
+        #expect(!a.live.isOn && a.live.problem == nil)
+        await a.toggleLive()
+        try await wait("on again") { a.live.isInStep }
+        // a preset from a file stays, until the unit's is picked
+        let (k, i) = knob(a)
+        a.open(file: try file(of: a, in: folder))
+        #expect(a.live.isApart && e.preset.name == "From a file")
+        a.open(row: 2)
+        try await wait("the unit's") { a.live.isInStep && e.preset.name == "Preset 2" && a.openRow == 2 }
+        #expect(!u.requests.contains(where: writes.contains))
+        e.set(.number(0.25), of: k, at: delay)
+        try await wait("the knob") { value(u, i) == 0.25 }
+        await a.unit.stop()
+        #expect(!a.live.isOn && u.closed && u.problems == [])
+    }
+    private func file(of a: AppController, in folder: URL) throws -> URL {
+        var p = Preset(firmware: .amps)
+        p.name = "From a file"
+        try p.place(.init(a.editor.lib.models.first { $0.group == .eq && $0.hasMono }!), at: place(0, 0), a.editor.lib)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let url = folder.appending(path: "p.json")
+        try p.fileData().write(to: url)
+        return url
+    }
+
+    /// What was in the editor before the unit came isn't lost, and doesn't go over by itself.
+    @Test(arguments: [false, true]) func keepsWhatTheEditorHad(isFile: Bool) async throws {
+        let (a, u, folder) = try await start(), e = a.editor
+        defer { try? FileManager.default.removeItem(at: folder) }
+        UserDefaults.standard.set(true, forKey: "appliesWithoutAsking")
+        defer { UserDefaults.standard.removeObject(forKey: "appliesWithoutAsking") }
+        a.open(row: 2)
+        let (k, i) = knob(a), was = value(u, i)
+        if isFile { a.open(file: try file(of: a, in: folder)) } else { e.set(.number(was > 0.5 ? 0.125 : 0.875), of: k, at: delay) }
+        let mine = e.preset
+        #expect(e.hasChanges == !isFile)
+        a.staysLive = true
+        await a.readUnit()
+        try await wait("apart") { a.live.state == .on && a.live.isApart }
+        // nor after a pause, or a change on the unit
+        try await a.unit.readLevels()
+        u.change([0, 22, 3, 20, 10], to: .bool(false))
+        try await Task.sleep(for: .milliseconds(2500))
+        #expect(a.live.isApart && e.preset == mine && value(u, i) == was && !u.requests.contains(where: writes.contains))
+        await a.apply()
+        try await wait("applied") { a.live.isInStep }
+        #expect(e.preset.blocks == mine.blocks && !e.hasChanges && a.openRow == 2)
+        await a.live.stop()
+        #expect(u.problems == [])
+    }
+
+    /// Every edit made while the unit answers for the first time is kept too.
+    @Test func keepsWhatChangesMeanwhile() async throws {
+        let (a, u, _) = try await start(), e = a.editor
+        a.staysLive = true
+        await a.readUnit()
+        #expect(a.live.state == .starting)
+        e.put(e.lib.models.first { $0.group == .reverb && $0.hasMono }!, at: place(0, 4))
+        try await wait("apart") { a.live.isApart }
+        #expect(e.preset.blocks.count == 1 && e.hasChanges && !u.requests.contains(where: writes.contains))
+        await a.live.stop()
+    }
+
+    @Test func aPresetForAnotherFirmwareStaysApart() async throws {
+        let (a, u, _) = try await start(isLive: true), e = a.editor
+        try await wait("live") { a.live.isInStep }
+        e.firmware = .stock
+        let (k, _) = knob(a)
+        e.set(.number(0.375), of: k, at: delay)
+        #expect(a.live.isApart && a.firmwareProblem != nil)
+        await a.apply()
+        #expect(!u.requests.contains(where: writes.contains))
+        a.live.readAgain()
+        try await wait("the unit's") { a.live.isInStep && e.firmware == .amps }
+        await a.live.stop()
+    }
+
+    /// HX Edit lets path A and path B have a block at the same place.
+    @Test func showsWhatHasToMove() async throws {
+        let (a, u, folder) = try await start(isLive: true), e = a.editor
+        defer { try? FileManager.default.removeItem(at: folder) }
+        UserDefaults.standard.set(true, forKey: "appliesWithoutAsking")
+        defer { UserDefaults.standard.removeObject(forKey: "appliesWithoutAsking") }
+        try await wait("live") { a.live.isInStep }
+        var p = Preset(firmware: .amps)
+        for (path, g) in [(0, ModelGroup.delay), (1, .eq)] { p[place(path, 2)] = .init(e.lib.models.first { $0.group == g && $0.hasMono }!) }
+        p.split = 1; p.merge = 10
+        let both = try p.build(on: PresetBlob(syntheticBase()), e.lib).bytes
+        func goes(to slot: Int) { u.loaded = slot; u.playing = nil; u.announce(4, .dict([107: .int(0), 108: .int(slot)])) }
+        u.presets[0]!.blob = both
+        await a.readUnit()
+        try await wait("live again") { a.live.isInStep }
+        goes(to: 0)
+        try await wait("shown") { a.live.isRearranged && a.live.slot == 0 }
+        #expect(a.live.isOn && a.live.isApart && e.preset.blocks.count == 2 && a.openRow == 0)
+        // on to the next one, and back
+        goes(to: 2)
+        try await wait("followed") { a.live.isInStep && e.preset.name == "Preset 2" && !a.live.isRearranged }
+        goes(to: 0)
+        try await wait("shown again") { a.live.isRearranged }
+        e.toggle(e.selectedPlace!)
+        try await a.unit.readLevels()
+        try await Task.sleep(for: .milliseconds(2500))
+        #expect(a.live.isApart && e.hasChanges && u.presets[0]!.blob == both && !u.requests.contains(where: writes.contains))
+        await a.apply()
+        try await wait("applied") { a.live.isInStep }
+        #expect(!a.live.isRearranged && u.presets[0]!.blob != both && e.preset.blocks.count == 2)
+        await a.live.stop()
+        #expect(u.problems == [])
+    }
+
     @Test func problemsAreTold() async throws {
         let (a, u, _) = try await live(), e = a.editor
         u.refusesChanges = true
@@ -535,10 +710,12 @@ extension Windows { @MainActor @Suite(.serialized) struct MouseTests {
         let name = ProcessInfo.processInfo.environment["HX_SEND_SLOT"]!, slot = try #require((0..<128).first { PresetEntry.slot($0) == name })
         let folder = URL.temporaryDirectory.appending(path: "hx-\(UUID())")
         let a = AppController(editor: newEditor(), unit: UnitLibrary(), replacedFolder: folder), e = a.editor
+        a.staysLive = false
         await a.unit.read()
         try #require(a.unit.source == .unit && a.unit.state == .idle)
         let before = a.unit.presets, playing = a.unit.loaded
         try #require(before[slot].bytes == nil, "\(name) isn't empty")
+        a.unitRuns(.amps)                                       // what the unit these are for runs
         a.open(row: 0)
         let at = try #require(e.selectedPlace), k = try #require(e.model(at: at)?.knobs.first { $0.kind == .decimal && $0.max.double == 1 })
         let old = e.preset[at]!.value(k).double, new = old > 0.5 ? old - 0.1 : old + 0.1
@@ -617,7 +794,9 @@ extension Windows { @MainActor @Suite(.serialized) struct MouseTests {
         // what was there goes where the app keeps it
         let kept = URL.applicationSupportDirectory.appending(path: "HX Preset Builder/Replaced Presets")
         let a = AppController(editor: newEditor(), unit: UnitLibrary(), replacedFolder: kept)
+        a.staysLive = false
         await a.unit.read()
+        a.unitRuns(.amps)                                       // what the unit this is for runs
         try await trial(a, slot)
     }
 }
@@ -635,10 +814,12 @@ extension Windows { @MainActor @Suite(.serialized) struct MouseTests {
         let name = ProcessInfo.processInfo.environment["HX_LIVE_SLOT"]!, slot = try #require((0..<128).first { PresetEntry.slot($0) == name })
         let folder = URL.temporaryDirectory.appending(path: "hx-\(UUID())")
         let a = AppController(editor: newEditor(), unit: UnitLibrary(), replacedFolder: folder), e = a.editor
+        a.staysLive = false
         await a.unit.read()
         try #require(a.unit.source == .unit && a.unit.state == .idle)
         let before = a.unit.presets, home = try #require(a.unit.loaded)
         try #require(before[slot].entry.name == "MAC APP TEST" && home != slot)
+        a.unitRuns(.amps)                                       // what the unit these are for runs
         UserDefaults.standard.set(true, forKey: "appliesWithoutAsking")
         defer { UserDefaults.standard.removeObject(forKey: "appliesWithoutAsking") }
 
@@ -758,6 +939,7 @@ extension Windows { @MainActor @Suite(.serialized) struct Pictures {
                 for _ in 0..<300 where !a.live.isInStep { try await Task.sleep(for: .milliseconds(20)) }
             }
             if name != "empty", name != "live", let b = Self.env["HX_BACKUP"] { try a.unit.open(backup: Data(contentsOf: URL(filePath: b)), name: "Backup") }
+            if name == "empty" { a = AppController(editor: newEditor(), unit: UnitLibrary(unit: HXUnit(connect: { FakeUnit() }, identify: { throw USBError.otherModel("HX Stomp") }))); a.unit.look() }
             setUp(a)
             let w = NSWindow(contentRect: .init(x: 0, y: 0, width: 1320, height: 860), styleMask: [.titled, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
             w.isReleasedWhenClosed = false
@@ -786,6 +968,15 @@ extension Windows { @MainActor @Suite(.serialized) struct Pictures {
                 for _ in 0..<300 where a.unit.levels == nil || a.unit.isBusy { try await Task.sleep(for: .milliseconds(20)) }
                 try await Task.sleep(for: .seconds(0.5))
                 try NSBitmapImageRep(cgImage: try #require(picture(of: s))).representation(using: .png, properties: [:])!.write(to: dir.appending(path: "settings.png"))
+                s.close()
+            }
+            if name == "empty" {
+                let s = NSWindow(contentRect: .init(x: 0, y: 0, width: 420, height: 400), styleMask: [.titled], backing: .buffered, defer: false)
+                s.isReleasedWhenClosed = false
+                s.contentView = NSHostingView(rootView: FirmwareView().environment(a))
+                s.orderFrontRegardless()
+                try await Task.sleep(for: .seconds(1))
+                try NSBitmapImageRep(cgImage: try #require(picture(of: s))).representation(using: .png, properties: [:])!.write(to: dir.appending(path: "firmware.png"))
                 s.close()
             }
             if name == "notice" {

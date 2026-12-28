@@ -12,6 +12,8 @@ import SwiftUI
     /// Line 6's logo, and the HX Effects'.
     private(set) lazy var logo = folder.flatMap { NSImage(contentsOf: $0.appending(path: "logo.png")) }
     private(set) lazy var unitLogo = folder.flatMap { NSImage(contentsOf: $0.appending(path: "hx-effects.png")) }
+    /// TONE3000's, as on its page.
+    private(set) lazy var toneLogo = folder.flatMap { NSImage(contentsOf: $0.appending(path: "tone3000.svg")) }
 
     init(folder: URL?) {
         self.folder = folder

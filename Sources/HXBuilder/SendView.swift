@@ -15,7 +15,7 @@ struct SendView: View {
     private var target: UnitLibrary.Stored? { unit.presets.first { $0.id == slot } }
 
     var body: some View {
-        let unchanged = editor.preset.isAsRead(editor.lib), blocked = unchanged ? nil : editor.preset.problems(editor.lib).first
+        let unchanged = editor.preset.isAsRead(editor.lib), blocked = app.firmwareProblem ?? (unchanged ? nil : editor.preset.problems(editor.lib).first)
         VStack(alignment: .leading, spacing: 14) {
             Text("Send “\(editor.preset.name)” to the HX Effects").font(.headline)
             Picker("Slot", selection: $slot) {
@@ -26,7 +26,7 @@ struct SendView: View {
                 if let blocked { note(blocked, "xmark.octagon.fill", .red) }
                 if let t = target, t.bytes != nil { note("Replaces “\(t.entry.name)” in \(t.entry.slot). A copy of it is kept first.", "arrow.triangle.2.circlepath", .orange) }
                 if !editor.notKept.isEmpty, !unchanged { note("Left out: \(editor.notKept.joined(separator: "; ")).", "exclamationmark.triangle.fill", .orange) }
-                note("Made for the \(editor.firmware.label). If the unit runs another one, the preset can lock it up.", "cpu", .secondary)
+                if blocked == nil { note("Made for the \(editor.firmware.label), which you said this unit runs. If it runs another one, the preset can lock it up.", "cpu", .secondary) }
                 if let problem { note(problem, "xmark.octagon.fill", .red) }
             }
             .font(.callout)

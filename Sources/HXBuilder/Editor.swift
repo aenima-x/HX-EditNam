@@ -28,7 +28,7 @@ import Observation
     @ObservationIgnored weak var undoManager: UndoManager?
     @ObservationIgnored private var libraries: [String: ModelLibrary] = [:]
     @ObservationIgnored private var beforeDrag: Preset?
-    @ObservationIgnored private let defaults: UserDefaults
+    @ObservationIgnored let defaults: UserDefaults
     /// The preset as last opened or saved.
     private var saved: Preset
 

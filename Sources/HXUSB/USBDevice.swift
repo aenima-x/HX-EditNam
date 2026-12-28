@@ -16,17 +16,48 @@ final class USBDevice: USBLink, @unchecked Sendable {      // packets, end and c
     private let lock = NSCondition()
     private var packets: [[UInt8]] = [], end: USBError?, closing = false
 
-    /// Whether a unit is there and running its normal firmware.
-    static func find() throws -> io_service_t {
-        let match = IOUSBHostDevice.__createMatchingDictionary(
-            withVendorID: vendor as NSNumber, productID: product as NSNumber, bcdDevice: nil, deviceClass: nil,
-            deviceSubclass: nil, deviceProtocol: nil, speed: nil, productIDArray: nil).takeRetainedValue()
-        let device = IOServiceGetMatchingService(kIOMainPortDefault, match)
-        guard device != 0 else { throw USBError.notConnected }
-        let cls = IORegistryEntryCreateCFProperty(device, "bDeviceClass" as CFString, nil, 0)?.takeRetainedValue() as? Int
-        guard cls == runningClass else { IOObjectRelease(device); throw USBError.updateMode }
-        return device
+    /// What a device says of itself.
+    struct Identity: Equatable { var vendor: Int, product: Int, deviceClass: Int, name = "" }
+    /// Which of these is an HX Effects running its normal firmware. Only that model is ever opened: its siblings speak the
+    /// same language, but their presets are different, and one of ours could lock them up.
+    static func pick(_ all: [Identity]) throws -> Int {
+        guard let i = all.firstIndex(where: { $0.vendor == vendor && $0.product == product }) else {
+            if let other = all.first(where: { $0.vendor == vendor }) { throw USBError.otherModel(other.name.isEmpty ? "other Line 6 device" : other.name) }
+            throw USBError.notConnected
+        }
+        guard all[i].deviceClass == runningClass else { throw USBError.updateMode }
+        return i
     }
+
+    /// The HX Effects, if it's there and running its normal firmware.
+    static func find() throws -> io_service_t {
+        let devices = all()
+        defer { devices.forEach { IOObjectRelease($0) } }
+        let i = try pick(devices.map(identity))
+        IOObjectRetain(devices[i])
+        return devices[i]
+    }
+    /// Everything on USB. (macOS finds nothing when asked for a vendor without a product.)
+    static func all() -> [io_service_t] {
+        var found: io_iterator_t = 0
+        guard IOServiceGetMatchingServices(kIOMainPortDefault, IOServiceMatching("IOUSBHostDevice"), &found) == KERN_SUCCESS else { return [] }
+        defer { IOObjectRelease(found) }
+        var devices: [io_service_t] = []
+        while case let d = IOIteratorNext(found), d != 0 { devices.append(d) }
+        return devices
+    }
+    static func identity(_ d: io_service_t) -> Identity {
+        func number(_ k: String) -> Int { property(k, of: d) as? Int ?? -1 }
+        return Identity(vendor: number("idVendor"), product: number("idProduct"), deviceClass: number("bDeviceClass"), name: text("USB Product Name", of: d))
+    }
+    /// The serial number of the HX Effects that is there, empty if it has none.
+    static func serial() throws -> String {
+        let device = try find()
+        defer { IOObjectRelease(device) }
+        return text("USB Serial Number", of: device)
+    }
+    private static func property(_ key: String, of d: io_service_t) -> Any? { IORegistryEntryCreateCFProperty(d, key as CFString, nil, 0)?.takeRetainedValue() }
+    private static func text(_ key: String, of d: io_service_t) -> String { (property(key, of: d) as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines) }
 
     private static func dataInterface(of device: io_service_t) throws -> io_service_t {
         var children: io_iterator_t = 0

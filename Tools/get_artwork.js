@@ -1,7 +1,8 @@
-// Puts HX Edit's pictures of the models, and its icon, in Artwork for make_app.sh to put in the app.
+// Puts HX Edit's pictures of the models, and its logos, in Artwork for make_app.sh to put in the app.
 //   node Tools/get_artwork.js FOLDER
-// FOLDER: catalog/HX_ModelCatalog.json, icons/models/*.png, icons/ui/main/0015_212x43.png and 0061_762x90.png (the logos) and app-icon/AppIcon.icns, taken out of HX Edit.
-// They are Line 6's, not this repository's: Artwork is in .gitignore, and the app does without them.
+// FOLDER: catalog/HX_ModelCatalog.json, icons/models/*.png, icons/ui/main/0015_212x43.png and 0061_762x90.png (the logos), taken out of HX Edit.
+// The app's icon is drawn by make_icon.swift.
+// They are Line 6's: take Artwork out before the repository or the app goes to anyone else. The app does without them.
 const fs = require("fs"), path = require("path");
 const from = process.argv[2], to = path.join(__dirname, "../Artwork");
 if (!from) { console.error("usage: node Tools/get_artwork.js FOLDER"); process.exit(1); }
@@ -27,7 +28,6 @@ for (const { name, model } of [...catalog.stock, ...["nam", "amps", "full"].flat
 fs.mkdirSync(path.join(to, "models"), { recursive: true });
 const files = new Set(Object.values(models));
 for (const f of files) fs.copyFileSync(path.join(from, "icons/models", f), path.join(to, "models", f));
-fs.copyFileSync(path.join(from, "app-icon/AppIcon.icns"), path.join(to, "AppIcon.icns"));
 for (const [file, name] of [["0015_212x43.png", "logo.png"], ["0061_762x90.png", "hx-effects.png"]]) {
   const logo = path.join(from, "icons/ui/main", file);
   if (fs.existsSync(logo)) fs.copyFileSync(logo, path.join(to, name));

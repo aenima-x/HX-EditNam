@@ -1,4 +1,4 @@
-# HX-Nam Editor: HX Effects presets on the Mac
+# HX-Effects Editor: HX Effects presets on the Mac
 
 A native version of the web preset builder of
 [hx-effects-nam-lite](https://github.com/scottlynn73/hx-effects-nam-lite), for an HX Effects with
@@ -6,7 +6,7 @@ or without its firmware: an app that reads the unit's presets over USB, edits th
 tool (`hxfx`) that only reads. Presets are also saved to files, which the web page opens.
 
 ```bash
-Tools/make_app.sh        # builds build/HX-Nam Editor.app
+Tools/make_app.sh        # builds build/HX-Effects Editor.app
 ```
 
 ## The original project
@@ -57,10 +57,19 @@ runs: a preset for another build can lock it up.
 | `HXBuilder/AppController` | Opening, saving, backing up, and the draft kept between launches |
 | `HXBuilder/Favorites` | Blocks kept with their settings, in a file on the Mac |
 | `HXBuilder/Tone3000`, `ToneWindow` | TONE3000's sign-in and tones, and its window |
-| `HXBuilder/*View`, `BlockEditor`, `ModelBrowser` | The window, and the sheets for sending (`SendView`) and for the unit's settings (`SettingsView`) |
+| `HXBuilder/*View`, `BlockEditor`, `ModelBrowser` | The window, and the sheets for sending (`SendView`), for the unit's firmware (`FirmwareView`) and for the unit's settings (`SettingsView`) |
 
 Quitting waits for a reading to end properly, or for a preset to arrive: cut off halfway, the unit's USB can get stuck, or
 a slot damaged.
+
+## Which unit
+
+Only an HX Effects is ever opened (USB 0E41:4245, `USBDevice.pick`). Its siblings speak the same language, but have other presets:
+the app names the one that is plugged in, and sends it nothing.
+
+The unit can't tell which firmware it runs, and a preset made for another one can lock it up. So the app asks the first time it
+sees a unit, and until then doesn't send presets or edit live. The answer is kept by the unit's serial number; Unit runs, in the sidebar,
+changes it. Another unit plugged in its place is noticed before anything is written.
 
 ## Sending a preset
 
@@ -87,12 +96,15 @@ shows: the app doesn't read or change those.
 
 ## Live editing
 
-Unit > Live Editing (⌘L), as in the page's `live.js`: the editor opens the preset the unit plays, and one session stays
-open. Knobs and on/off go over as they change (`LiveLink`); what is changed on the unit shows within a second. Anything
+As in HX Edit, it's always on: once the unit is read and its firmware is known, the editor opens the preset the unit plays, and
+one session stays open (the page's `live.js`). Picking a preset in the sidebar loads it on the unit. Unit > Live Editing (⌘L) turns
+it off until the next launch. Changes that weren't saved, or a file, stay in the editor when it goes on, and nothing of them goes over
+until Apply. Knobs and on/off go over as they change (`LiveLink`); what is changed on the unit shows within a second. Anything
 else waits for Apply, which stores the preset in its slot and loads it again. Nothing is stored until Apply or Save.
 
 - `Preset.differences` (`LiveChanges`) says what can go over live. An IR block's slot and NAM's Model wait for Apply, unlike
   on the page: the first goes with the IR's MD5 in the preset, the second loads a capture.
+- A preset with blocks on both paths at the same place is shown with them moved along, and isn't edited live until it's applied.
 - Reading, sending or saving closes the session and opens it again after (about 2 seconds).
 - The preset the unit plays has its split and merge at 0 while path B is empty. One stored like that crashed a unit, so
   whatever is sent gets places for them (`PresetBlob.withRouting`), an unchanged copy too.

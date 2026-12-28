@@ -14,10 +14,17 @@ import Observation
     private(set) var waiting: String?
     /// The editor and the unit are on different presets: nothing goes over by itself.
     private(set) var isApart = false
+    /// The preset the unit plays has blocks on both paths at the same place. The editor shows them moved along, so the two
+    /// are apart until it's applied.
+    private(set) var isRearranged = false
     private(set) var problem: String?
 
     /// Told when the editor follows the unit to a slot.
     @ObservationIgnored var followed: (Int) -> Void = { _ in }
+    /// What the unit runs, whatever the editor's preset is for.
+    @ObservationIgnored var firmware: () -> Firmware? = { nil }
+    /// The editor has something that would be lost if the unit's preset took its place.
+    @ObservationIgnored var holdsWork: () -> Bool = { false }
     @ObservationIgnored private let editor: Editor
     @ObservationIgnored private let unit: HXUnit
     @ObservationIgnored private let stored: (Int) -> [UInt8]?
@@ -25,7 +32,7 @@ import Observation
     @ObservationIgnored private var task: Task<Void, Never>?
     /// What the unit plays, as far as the editor knows. Nil until it's been compared after a pause.
     @ObservationIgnored private var playing: Preset?
-    private enum Taking: Equatable { case nothing, whatever, slot(Int) }
+    private enum Taking: Equatable { case nothing, whatever, unlessWork, slot(Int) }
     /// What to put in the editor in place of what it has.
     @ObservationIgnored private var taking = Taking.nothing
     @ObservationIgnored private var lastEdit = ContinuousClock.now
@@ -45,14 +52,16 @@ import Observation
 
     // MARK: On and off
 
-    func start() {
+    /// Opens what the unit plays. `keepsWork`: what the editor has stays if it would be lost, and the two are apart.
+    func start(keepsWork: Bool = false) {
         guard !isOn else { return }
-        state = .starting; problem = nil; waiting = nil; isApart = false; playing = nil; taking = .whatever
+        state = .starting; problem = nil; waiting = nil; isApart = false; isRearranged = false; playing = nil
+        taking = keepsWork ? .unlessWork : .whatever
         open()
     }
     func stop() async {
         await close()
-        state = .off; playing = nil; waiting = nil; isApart = false; slot = nil
+        state = .off; playing = nil; waiting = nil; isApart = false; isRearranged = false; slot = nil
     }
     /// Closes the session for another one; true if there was one, to `resume`.
     func pause() async -> Bool {
@@ -77,7 +86,7 @@ import Observation
                 }
             } catch {
                 guard link === l else { return }
-                link = nil; state = .off; playing = nil; waiting = nil; isApart = false; slot = nil
+                link = nil; state = .off; playing = nil; waiting = nil; isApart = false; isRearranged = false; slot = nil
                 problem = "Live editing stopped. \(error.localizedDescription)"
             }
         }
@@ -94,11 +103,17 @@ import Observation
     private func edited() {
         guard state == .on, !isFollowing, !isApart, var p = playing else { return }
         lastEdit = .now
+        guard editor.firmware == firmware() ?? editor.firmware else { isApart = true; return }
         let d = editor.preset.differences(from: &p, editor.lib)
         playing = p; waiting = d.rest
         if !d.live.isEmpty { link?.send(d.live) }
     }
-    private func replaced() { if state == .on, !isFollowing { isApart = true } }
+    /// The person opened something else: it stays.
+    private func replaced() {
+        guard isOn, !isFollowing else { return }
+        if taking == .unlessWork { taking = .nothing }
+        if state == .on { isApart = true; isRearranged = false }
+    }
 
     // MARK: From the unit
 
@@ -114,43 +129,55 @@ import Observation
         }
     }
     private func compare(_ entry: PresetEntry, _ blob: PresetBlob, _ l: LiveLink) {
-        guard let o = try? Preset.read(running: blob, name: entry.name, editor.lib) else { return }
-        guard o.movedBlocks == 0 else {
-            Task {
-                await stop()
-                problem = "\(entry.slot) has blocks on both paths at the same place, which the editor can't show as they are. Send it from here once to rearrange it, then edit it live."
-            }
+        let lib = editor.library(firmware() ?? editor.firmware)
+        guard let o = try? Preset.read(running: blob, name: entry.name, lib) else {
+            if state == .starting { problem = "The editor can't read what the unit plays in \(entry.slot). Pick another preset." }
             return
         }
         var new = o
         new.preset.unitSlot = entry.index
+        let moved = o.movedBlocks > 0
         func take() {
             isFollowing = true
             defer { isFollowing = false }
-            if entry.index == slot, taking == .nothing { editor.follow(new) } else {
-                let was = stored(entry.index).flatMap { try? PresetBlob($0) }.flatMap { try? Preset.read($0, name: entry.name, editor.lib) }?.preset
+            if entry.index == slot, taking == .nothing, !moved { editor.follow(new) } else {
+                let was = stored(entry.index).flatMap { try? PresetBlob($0) }.flatMap { try? Preset.read($0, name: entry.name, lib) }?.preset
                 editor.take(new, saved: was)
             }
-            playing = new.preset; slot = entry.index; taking = .nothing; waiting = nil; isApart = false; state = .on
+            slot = entry.index; waiting = nil; problem = nil; state = .on
+            isRearranged = moved; isApart = moved
+            playing = moved ? nil : new.preset
+            taking = moved ? .unlessWork : .nothing             // on to the unit's next preset, unless this one is edited
             l.seen(blob, in: entry.index)
             followed(entry.index)
         }
         switch taking {
         case .whatever: return take()
         case .slot(let s): if s == entry.index { take() }; return
+        case .unlessWork:
+            if editor.isDragging { return }
+            if !holdsWork() { return take() }
+            taking = .nothing
         case .nothing: break
         }
         // an edit on its way would come back as a change made on the unit
         guard l.isIdle, !editor.isDragging, .now - lastEdit >= quiet else { return }
-        guard var known = playing else {                        // after a pause
+        guard var known = playing else {                        // at the start, or after a pause
             var p = new.preset
-            let d = editor.preset.differences(from: &p, editor.lib), sameSlot = entry.index == slot || editor.preset.unitSlot == entry.index
-            slot = entry.index
+            let d = editor.preset.differences(from: &p, lib), sameSlot = entry.index == slot || editor.preset.unitSlot == entry.index
+            // what was changed during a pause goes over; what was here before the two met doesn't
+            let wereTogether = state == .on && !isApart
+            if entry.index != slot { isRearranged = false }
+            slot = entry.index; state = .on
             l.seen(blob, in: entry.index)
-            if d.isEmpty || (d.rest == nil && sameSlot) { playing = p; waiting = nil; isApart = false; l.send(d.live) } else { isApart = true }
+            if !moved, editor.firmware == lib.firmware, d.isEmpty || (wereTogether && d.rest == nil && sameSlot) {
+                playing = p; waiting = nil; isApart = false; isRearranged = false
+                l.send(d.live)
+                followed(entry.index)
+            } else { isApart = true }
             return
         }
-        if entry.index == slot, new.preset.differences(from: &known, editor.lib).isEmpty { return l.seen(blob, in: entry.index) }
+        if entry.index == slot, new.preset.differences(from: &known, lib).isEmpty { return l.seen(blob, in: entry.index) }
         if waiting != nil || isApart { isApart = true; slot = entry.index; return l.seen(blob, in: entry.index) }
         take()
     }

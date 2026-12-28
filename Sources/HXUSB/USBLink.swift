@@ -2,6 +2,8 @@ import Foundation
 
 public enum USBError: Error, Equatable, LocalizedError {
     case notConnected, updateMode, busy, unplugged, cancelled
+    /// Another of Line 6's devices is there, and no HX Effects.
+    case otherModel(String)
     /// The unit stopped answering.
     case silent(String)
     case refused(String)
@@ -14,6 +16,7 @@ public enum USBError: Error, Equatable, LocalizedError {
     public var errorDescription: String? {
         switch self {
         case .notConnected: "No HX Effects on USB."
+        case .otherModel(let name): "The \(name) is plugged in, and this only works with the HX Effects. Nothing was sent to it."
         case .updateMode: "The HX Effects is in update mode: turn it off and on first."
         case .busy: "Another program is using the HX Effects. Quit HX Edit and Line 6 Updater, then try again."
         case .unplugged: "The HX Effects left USB."

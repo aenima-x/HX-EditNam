@@ -14,7 +14,7 @@ Xcode's toolchain isn't the default one here, so every `swift` command needs thi
 export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
 swift build --build-tests
 swift test --skip-build --filter CaptureTests      # one suite
-Tools/make_app.sh                                  # build/HX-Nam Editor.app
+Tools/make_app.sh                                  # build/HX-Effects Editor.app
 ```
 
 The whole suite takes about a minute when its parts run side by side:
@@ -47,7 +47,8 @@ for another one can lock it up.
 - Ask before anything that writes to it or loads a preset, each time: presets, IR slots, `HX_SEND_SLOT`, `HX_LIVE_SLOT`,
   `HX_SWITCH_SLOT`, `HX_LEVEL` (changes a setting of the unit and puts it back).
   Slot 32C is the one used for tests so far. Back up first.
-- Reading is fine (`hxfx list`, `HX_UNIT=1`), with HX Edit closed. Opening the app reads the unit by itself.
+- Reading is fine (`hxfx list`, `HX_UNIT=1`), with HX Edit closed. Opening the app reads the unit by itself,
+  and keeps a live session open: from then on, a knob turned or a preset picked in the app changes what the unit plays.
 - Never cut a USB session short: it can jam the unit's USB or damage a slot. Sessions run one at a time, with 1.5 s between.
 - Use only requests that HX Edit or the original's pages make. Don't guess new ones on the unit.
 - Before a slot is overwritten: check that it still holds what was read, keep a copy, write, read back. Never load a slot that

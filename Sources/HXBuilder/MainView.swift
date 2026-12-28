@@ -45,10 +45,10 @@ struct MainView: View {
             }
             ToolbarItem {
                 Toggle("Live", systemImage: "bolt.fill", isOn: Binding { app.live.isOn } set: { _ in Task { await app.toggleLive() } })
-                    .help("Edit the preset the unit plays, as it plays").disabled(!app.canGoLive)
+                    .help("Edit the preset the unit plays, as it plays. It goes on by itself; turn it off to edit without the unit hearing it.").disabled(!app.canGoLive)
             }
             ToolbarItem {
-                Button("Send to Unit", systemImage: "arrow.up.to.line") { app.showsSending = true }
+                Button("Send to Unit", systemImage: "arrow.up.to.line") { app.askWhereToSend() }
                     .help("Store the preset in a slot of the HX Effects").disabled(!app.canSend)
             }
             ToolbarItem {
@@ -60,6 +60,7 @@ struct MainView: View {
         .background(NoInitialFocus())
         .sheet(isPresented: Bindable(app).showsSending) { SendView() }
         .sheet(isPresented: Bindable(app).showsSettings) { SettingsView() }
+        .sheet(isPresented: Bindable(app).showsFirmware) { FirmwareView() }
     }
     private var subtitle: String {
         let from = app.openRow.map { row in
@@ -107,6 +108,7 @@ struct LiveBar: View {
             }
             Spacer(minLength: 0)
             if live.problem != nil { Button("Dismiss", systemImage: "xmark") { live.clearProblem() }.labelStyle(.iconOnly).buttonStyle(.plain) }
+            if !live.isOn, app.canGoLive { Button("Go Live") { Task { await app.toggleLive() } } }
             if live.isOn {
                 if live.isInStep { Button("Save in \(slot)") { Task { await app.saveLive() } }.disabled(!idle || !editor.hasChanges) } else {
                     Button("Read the Unit") { live.readAgain() }.disabled(!idle).help("Drop what's here for what the unit plays")
@@ -120,6 +122,7 @@ struct LiveBar: View {
         let live = app.live
         if live.state == .starting { return "Reading what the unit plays…" }
         if unit.isBusy { return "Live editing goes on in a moment." }
+        if live.isRearranged { return "\(slot) has blocks on both paths at the same place. Here they're moved along: Apply stores it like this, and then it's edited live." }
         if live.isApart { return "The unit plays \(slot), not what's here." }
         if let w = live.waiting { return "Not on the unit yet: \(w). It has to be stored in \(slot) and loaded again." }
         return "Live on \(slot): knobs and on/off go to the unit as you change them."

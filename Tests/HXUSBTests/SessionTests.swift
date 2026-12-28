@@ -55,6 +55,27 @@ private func hex(_ b: [UInt8]) -> String { b.map { String(format: "%02x", $0) }.
         #expect(u.requests == [22])
     }
 
+    /// Only an HX Effects is ever opened. The others are Line 6's, as Linux lists them (sound/usb/format.c).
+    @Test func opensOnlyAnHXEffects() throws {
+        func device(_ product: Int, _ name: String = "", vendor: Int = 0x0E41, cls: Int = 0xEF) -> USBDevice.Identity { .init(vendor: vendor, product: product, deviceClass: cls, name: name) }
+        let others = [0x4241, 0x4242, 0x4244, 0x4246, 0x4247, 0x4248, 0x4249, 0x424A, 0x424B, 0x4253].map { device($0, "Other \($0)") }
+        for o in others { #expect(throws: USBError.otherModel(o.name)) { try USBDevice.pick([o]) } }
+        #expect(throws: USBError.otherModel("other Line 6 device")) { try USBDevice.pick([device(0x4246)]) }
+        #expect(throws: USBError.notConnected) { try USBDevice.pick([]) }
+        #expect(throws: USBError.notConnected) { try USBDevice.pick([device(0x4245, vendor: 0x1234)]) }
+        #expect(throws: USBError.updateMode) { try USBDevice.pick([device(0x4245, cls: 0)]) }
+        #expect(try USBDevice.pick(others + [device(0x4245, "HX Effects")]) == others.count)
+    }
+
+    /// macOS's own list of what is on USB, with HX_UNIT=1 on a Mac with an HX Effects: a wrong question finds nothing, and says
+    /// nothing either. It opens no device.
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["HX_UNIT"] != nil)) func findsTheRealUnit() throws {
+        let devices = USBDevice.all().map(USBDevice.identity)
+        #expect(devices.contains { $0.vendor == USBDevice.vendor && $0.product == USBDevice.product && $0.name == "HX Effects" })
+        #expect(devices.contains { $0.vendor != USBDevice.vendor })
+        #expect(try !HXUnit.shared.check().isEmpty)
+    }
+
     @Test func readsTheUnitsOwnSettings() async throws {
         let u = unit()
         let (one, all) = try await HXUnit { u }.session { s in (try GlobalSetting.allCases.map { try s.isLine($0) }, try s.globals()) }

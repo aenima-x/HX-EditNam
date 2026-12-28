@@ -24,6 +24,14 @@ import Observation
     var irs: [Int: String]? { irEntries.map { Dictionary($0.filter { !$0.md5.isEmpty }.map { ($0.slot, $0.name) }, uniquingKeysWith: { a, _ in a }) } }
     private(set) var irEntries: [IREntry]?
     private(set) var isConnected = false
+    /// Which HX Effects it is: its serial number, empty if it has none; nil while there is none.
+    private(set) var serial: String?
+    /// The name of another Line 6 device that is there instead. Nothing is ever sent to it.
+    private(set) var otherModel: String?
+    /// Called when a unit is plugged in, or another one in its place, before it is read.
+    @ObservationIgnored var arrived: () -> Void = {}
+    /// Called when the unit's presets have been read.
+    @ObservationIgnored var wasRead: () -> Void = {}
     /// The unit's input and output levels, true for line; nil until they're read.
     private(set) var levels: [GlobalSetting: Bool]?
 
@@ -55,6 +63,7 @@ import Observation
             let wasLive = await live?.pause() ?? false
             defer { if wasLive { live?.resume() } }
             do {
+                found(try unit.check())
                 let c = try await unit.session { s in
                     var c = Contents(list: try s.presetList(), blobs: [:], loaded: try s.current().index, irs: try s.irList())
                     for (i, e) in c.list.enumerated() {
@@ -70,6 +79,7 @@ import Observation
                 loaded = c.loaded
                 source = .unit
                 state = .idle
+                if !Task.isCancelled { wasRead() }              // cancelled, the app is quitting
             } catch USBError.cancelled { state = .idle } catch { state = .failed(error.localizedDescription) }
         }
         task = t
@@ -89,6 +99,7 @@ import Observation
     /// Sends a preset to a slot. `keepCopy` gets what it replaces, before anything is written.
     func send(_ s: Sending, keepCopy: @escaping @Sendable ([UInt8]) throws -> Void) async throws -> Sending.Sent {
         guard source == .unit, !isBusy else { throw USBError.refused("Read the unit's presets first.") }
+        guard try unit.check() == serial else { throw USBError.refused("Another HX Effects is plugged in now. Read its presets first.") }
         let result = await alone { unit in try await unit.session { try $0.send(s, keepCopy: keepCopy) } }
         if case .failure(USBError.damaged) = result { await read() }
         let sent = try result.get()
@@ -175,14 +186,27 @@ import Observation
         try Backup(presets.compactMap { p in p.bytes.map { .init(p.entry, $0) } }).fileData()
     }
 
+    /// Notes what is plugged in; true if it's a unit that wasn't there before.
+    @discardableResult func look() -> Bool {
+        let result = Result { try unit.check() }, id = try? result.get()
+        let other: String? = if case .failure(USBError.otherModel(let n)) = result { n } else { nil }
+        if other != otherModel { otherModel = other }
+        guard id != serial || (id != nil) != isConnected else { return false }
+        isConnected = id != nil
+        found(id)
+        return id != nil
+    }
+    private func found(_ id: String?) {
+        guard id != serial else { return }
+        serial = id
+        levels = nil
+        if id != nil { arrived() }
+    }
+
     /// Reads the unit when it's plugged in, for as long as the app runs.
     func watch() async {
         while !Task.isCancelled {
-            let there = (try? unit.check()) != nil
-            if there != isConnected {
-                isConnected = there
-                if there, source == .none || source == .unit { await read() }
-            }
+            if look(), source == .none || source == .unit { await read() }
             try? await Task.sleep(for: .seconds(2))
         }
     }

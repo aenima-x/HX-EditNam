@@ -16,6 +16,10 @@ import UniformTypeIdentifiers
     @ObservationIgnored var confirm: (AppController) -> Bool = { $0.askToSave() }
     /// The sheet for sending the preset to the unit.
     var showsSending = false
+    /// The sheet that asks which firmware the unit runs.
+    var showsFirmware = false
+    /// What each unit runs, by serial number, as the person said.
+    private var firmwares: [String: Firmware]
     /// The sheet with the unit's own settings.
     var showsSettings = false
     enum Tab { case blocks, switches, commands }
@@ -28,6 +32,7 @@ import UniformTypeIdentifiers
 
     init(editor: Editor, unit: UnitLibrary, draftFile: URL? = nil, replacedFolder: URL? = nil, favoritesFile: URL? = nil) {
         self.editor = editor; self.unit = unit; self.draftFile = draftFile; self.replacedFolder = replacedFolder
+        firmwares = (editor.defaults.dictionary(forKey: Self.firmwaresKey) as? [String: String] ?? [:]).compactMapValues(Firmware.init)
         live = unit.liveEditing(editor)
         favorites = Favorites(file: favoritesFile, library: editor.library)
         live.followed = { [weak self] slot in
@@ -36,6 +41,10 @@ import UniformTypeIdentifiers
             file = nil
             openRow = unit.source == .unit ? slot : nil
         }
+        live.firmware = { [weak self] in self?.unitFirmware }
+        live.holdsWork = { [weak self] in self?.holdsWork ?? true }
+        unit.wasRead = { [weak self] in self?.goLive() }
+        unit.arrived = { [weak self] in self?.unitArrived() }
         if let d = draftFile.flatMap({ try? Data(contentsOf: $0) }), let draft = try? JSONDecoder().decode(Editor.Draft.self, from: d) {
             editor.restore(draft)
         }
@@ -48,12 +57,44 @@ import UniformTypeIdentifiers
                              replacedFolder: dir.appending(path: "Replaced Presets"), favoritesFile: dir.appending(path: "Favorites.json"))
     }
 
+    // MARK: The unit's firmware
+
+    private static let firmwaresKey = "unitFirmware"
+    /// What the unit that is plugged in runs; nil until the person says.
+    var unitFirmware: Firmware? { unit.serial.flatMap { firmwares[$0] } }
+    /// The person says what the unit runs, and the preset in the editor becomes one for it.
+    func unitRuns(_ f: Firmware) {
+        if let s = unit.serial {
+            firmwares[s] = f
+            // units without a number can't be told apart, so they're asked about every time
+            editor.defaults.set(firmwares.filter { !$0.key.isEmpty }.mapValues(\.rawValue), forKey: Self.firmwaresKey)
+        }
+        editor.firmware = f
+        goLive()
+    }
+    private func unitArrived() {
+        if unit.serial == "" { firmwares[""] = nil }
+        guard let f = unitFirmware else { return showsFirmware = true }
+        if !editor.hasChanges { editor.firmware = f }           // it may take blocks out; what isn't saved stays as it is
+    }
+    /// Why the editor's preset can't go to this unit.
+    var firmwareProblem: String? {
+        guard let f = unitFirmware else { return "Choose which firmware the unit runs first: a preset made for another one can lock it up." }
+        return editor.preset.firmware == f ? nil : "This preset is for the \(editor.preset.firmware.label), and the unit runs the \(f.label). Choose that one under Unit runs."
+    }
+    /// Whether it's known what the unit runs. Asks when it isn't.
+    private func knowsFirmware() -> Bool {
+        if unitFirmware == nil { showsFirmware = true }
+        return unitFirmware != nil
+    }
+
     // MARK: Presets
 
     func open(row: Int) {
         // live, the unit goes to it too, and the editor follows
         if live.isOn, unit.source == .unit {
-            if row != live.slot, unit.presets.first(where: { $0.id == row })?.bytes != nil, canLeave() { live.load(row) }
+            if row == live.slot { if row != openRow, canLeave() { live.readAgain() }; return }
+            if unit.presets.first(where: { $0.id == row })?.bytes != nil, canLeave() { live.load(row) }
             return
         }
         guard row != openRow, let p = unit.presets.first(where: { $0.id == row }), let bytes = p.bytes, canLeave() else { return }
@@ -113,6 +154,7 @@ import UniformTypeIdentifiers
 
     // MARK: Sending
 
+    func askWhereToSend() { if knowsFirmware() { showsSending = true } }
     var canSend: Bool { unit.isConnected && unit.source == .unit && !unit.isBusy }
     /// Where the preset would go when nobody says otherwise: back to its slot, or to the first empty one.
     var suggestedSlot: Int? {
@@ -123,6 +165,7 @@ import UniformTypeIdentifiers
     /// Stores the preset in a slot of the unit, keeping a copy of what it replaces. Throws what went wrong.
     func send(to slot: Int, loads: Bool) async throws {
         guard let there = unit.presets.first(where: { $0.id == slot }), let folder = replacedFolder else { throw USBError.refused("There's nowhere to keep a copy of what would be replaced.") }
+        if let firmwareProblem { throw USBError.refused(firmwareProblem) }
         let preset = editor.preset
         let sent = try await unit.send(Sending(preset, editor.lib, to: slot, replacing: there.bytes, loads: loads), keepCopy: Self.copy(there.entry, in: folder))
         editor.markSent(preset, as: sent.bytes, in: slot)
@@ -141,10 +184,23 @@ import UniformTypeIdentifiers
 
     // MARK: Live
 
+    /// Live editing goes on by itself, as in HX Edit, until it's turned off; the next launch has it on again.
+    var staysLive = true
+    /// Changes, or a preset that came from a file.
+    private var holdsWork: Bool { editor.hasChanges || file != nil || (editor.preset.unitSlot == nil && !editor.preset.blocks.isEmpty) }
+    /// Once the unit is read and its firmware is known. What the editor has isn't lost, nor sent.
+    private func goLive() {
+        guard staysLive, !live.isOn, canSend, let f = unitFirmware else { return }
+        if !holdsWork { editor.firmware = f }
+        live.start(keepsWork: true)
+    }
     var canGoLive: Bool { live.isOn || canSend }
     func toggleLive() async {
-        if live.isOn { return await live.stop() }
-        if canLeave() { live.start() }
+        if live.isOn { staysLive = false; return await live.stop() }
+        guard knowsFirmware(), canLeave() else { return }
+        staysLive = true
+        if let f = unitFirmware { editor.firmware = f }
+        live.start()
     }
     /// Stores the editor's preset in the slot the unit plays, and loads it again.
     func apply() async {

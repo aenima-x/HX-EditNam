@@ -5,7 +5,7 @@ import SwiftUI
     @NSApplicationDelegateAdaptor private var delegate: AppDelegate
 
     var body: some Scene {
-        Window("HX-Nam Editor", id: "main") {
+        Window("HX-Effects Editor", id: "main") {
             if let app = delegate.app { MainView().environment(app).environment(app.editor).environment(app.unit) } else {
                 ContentUnavailableView("The app's model data is missing", systemImage: "exclamationmark.triangle", description: Text("Install the app again."))
             }
@@ -84,7 +84,7 @@ struct MenuCommands: Commands {
             }
         }
         CommandMenu("Unit") {
-            Button("Send to Unit…") { app.showsSending = true }.keyboardShortcut("u").disabled(!app.canSend)
+            Button("Send to Unit…") { app.askWhereToSend() }.keyboardShortcut("u").disabled(!app.canSend)
             Divider()
             Toggle("Live Editing", isOn: Binding { app.live.isOn } set: { _ in Task { await app.toggleLive() } }).keyboardShortcut("l").disabled(!app.canGoLive)
             Button("Apply to the Slot") { Task { await app.apply() } }.keyboardShortcut(.return).disabled(!app.live.isOn || app.live.isInStep || unit.isBusy)

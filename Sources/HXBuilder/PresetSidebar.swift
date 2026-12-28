@@ -30,6 +30,7 @@ struct PresetSidebar: View {
         .overlay { if unit.presets.isEmpty { placeholder } }
         .safeAreaInset(edge: .bottom) { footer }
     }
+    private static func other(_ name: String) -> String { "The \(name) is plugged in. This app only works with the HX Effects, and sends nothing to it." }
     private var title: String {
         switch unit.source {
         case .none: ""
@@ -40,9 +41,9 @@ struct PresetSidebar: View {
     @ViewBuilder private var placeholder: some View {
         if !unit.isReading {
             ContentUnavailableView {
-                Label(unit.isConnected ? "No Presets Read" : "No HX Effects", systemImage: "cable.connector")
+                Label(unit.isConnected ? "No Presets Read" : unit.otherModel == nil ? "No HX Effects" : "Not an HX Effects", systemImage: "cable.connector")
             } description: {
-                Text(unit.isConnected ? "Quit HX Edit, then read the unit." : "Plug it in by USB and turn it on, with HX Edit closed.")
+                Text(unit.isConnected ? "Quit HX Edit, then read the unit." : unit.otherModel.map(Self.other) ?? "Plug it in by USB and turn it on, with HX Edit closed.")
             } actions: { Button("Open Backup…") { app.openBackup() } }
         }
     }
@@ -61,11 +62,17 @@ struct PresetSidebar: View {
                 Button("Back Up…") { Task { await app.backUp() } }
             }
             .controlSize(.small).disabled(!unit.isConnected || unit.isBusy)
-            Picker("Unit runs", selection: Bindable(editor).firmware) {
-                ForEach(Firmware.allCases, id: \.self) { Text($0.label.replacingOccurrences(of: " firmware", with: "")).tag($0) }
+            if let n = unit.otherModel, !unit.presets.isEmpty { Text(Self.other(n)).font(.caption).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true) }
+            if unit.isConnected, app.unitFirmware == nil {
+                Button("Choose Its Firmware…", systemImage: "exclamationmark.triangle.fill") { app.showsFirmware = true }.controlSize(.small).tint(.orange)
+                    .help("Presets can be sent once it's known which firmware the unit runs")
+            } else {
+                Picker("Unit runs", selection: Binding { editor.firmware } set: { app.unitRuns($0) }) {
+                    ForEach(Firmware.allCases, id: \.self) { Text($0.label.replacingOccurrences(of: " firmware", with: "")).tag($0) }
+                }
+                .controlSize(.small)
+                .help("The firmware on your HX Effects. The unit can't tell, and a preset made for another one can lock it up.")
             }
-            .controlSize(.small)
-            .help("The firmware on your HX Effects. The unit can't tell, and a preset made for another one can lock it up.")
         }
         .padding(.horizontal, 12).padding(.bottom, 10).background(.bar)
     }

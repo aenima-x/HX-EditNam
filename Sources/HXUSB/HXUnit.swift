@@ -12,10 +12,13 @@ public final class HXUnit: Sendable {
     private let lastEnd = Mutex<ContinuousClock.Instant?>(nil)
     private let connect: @Sendable () throws -> USBLink
 
-    init(connect: @escaping @Sendable () throws -> USBLink = { try USBDevice() }) { self.connect = connect }
+    private let identify: @Sendable () throws -> String
 
-    /// Throws what's in the way when the unit can't be used right now.
-    public func check() throws { IOObjectRelease(try USBDevice.find()) }
+    init(connect: @escaping @Sendable () throws -> USBLink, identify: @escaping @Sendable () throws -> String = { "made up" }) { self.connect = connect; self.identify = identify }
+    convenience init() { self.init(connect: { try USBDevice() }, identify: { try USBDevice.serial() }) }
+
+    /// The unit's serial number. Throws what's in the way when it can't be used right now.
+    public func check() throws -> String { try identify() }
 
     /// Runs `work` with an open session. Cancelling the task stops it at the next request, and the session still closes
     /// properly.
