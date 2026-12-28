@@ -55,7 +55,6 @@ for another one can lock it up.
 
 ## Never commit
 
-- Line 6's firmware, or anything built from it; HX Edit's pictures (`Artwork/`). An app built with them isn't for giving away.
 - Backups or dumps of real presets, and other people's `.hlx` or `.nam` files. Tests use made-up ones.
 - TONE3000 keys, tokens or content. The app takes only a publishable key (`t3k_pub_…`), typed in by the user; never a secret
   one (`t3k_cs_…`), nor the original page's key, which is scottlynn73's.

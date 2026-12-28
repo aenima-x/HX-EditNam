@@ -12,5 +12,3 @@ DerivedData/
 
 build/
 
-# HX Edit's pictures (Tools/get_artwork.js) are Line 6's: never commit them
-Artwork/
