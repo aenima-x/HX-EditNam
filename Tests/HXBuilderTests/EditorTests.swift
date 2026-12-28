@@ -250,7 +250,7 @@ private func place(_ path: Int, _ slot: Int) -> Preset.Place { .init(path: path,
     let a = AppController(editor: newEditor(), unit: UnitLibrary(unit: HXUnit { u }), replacedFolder: folder)
     a.staysLive = isLive
     a.confirmApplying = { _ in true }                           // a real dialog would wait forever
-    a.confirmReplacing = { _, _ in true }
+    a.confirmReplacing = { _, _, _ in true }
     a.confirm = { _ in .discard }
     await a.unit.read()
     a.unitRuns(.amps); a.showsFirmware = false
@@ -474,6 +474,25 @@ private func place(_ path: Int, _ slot: Int) -> Preset.Place { .init(path: path,
         #expect(u.problems == [])
     }
 
+    /// What was read before an edit, and gets here after it has gone over, doesn't undo it.
+    @Test func anOldReadingDoesntUndoAnEdit() async throws {
+        let (a, u, _) = try await live(), e = a.editor, (k, i) = knob(a), was = value(u, i), new = was > 0.5 ? 0.125 : 0.875
+        var shown: [Bool] = []
+        let followed = a.live.followed
+        a.live.followed = { s in followed(s); shown.append(e.preset[delay]!.value(k) == .number(new)) }
+        // the main thread is kept busy: the unit is read with another change, then the edit goes over
+        func busy() {
+            u.change([0, 22, 3, 20, 10], to: .bool(false))
+            Thread.sleep(forTimeInterval: 1.5)
+            e.set(.number(new), of: k, at: delay)
+            Thread.sleep(forTimeInterval: 1.8)
+        }
+        busy()
+        try await wait("both changes") { a.live.isInStep && e.preset[delay]?.states.first == false && e.preset[delay]!.value(k) == .number(new) }
+        #expect(value(u, i) == new && !shown.isEmpty && !shown.contains(false), "\(shown)")
+        await a.live.stop()
+    }
+
     @Test func anotherPresetIsntSentByItself() async throws {
         let (a, u, _) = try await live(), e = a.editor
         a.new()
@@ -531,7 +550,7 @@ private func place(_ path: Int, _ slot: Int) -> Preset.Place { .init(path: path,
         try await wait("live") { a.live.isInStep }
         let first = u.presets[0]!.blob, other = u.presets[2]!.blob, kept = { (try? FileManager.default.contentsOfDirectory(atPath: folder.path).count) ?? 0 }
         var asked: [String] = [], says = false
-        a.confirmReplacing = { t, _ in asked.append(t); return says }
+        a.confirmReplacing = { t, _, _ in asked.append(t); return says }
         #expect(!a.canPaste)
         a.copy(row: 5)                                          // an empty slot
         #expect(a.copied == nil)
@@ -559,6 +578,68 @@ private func place(_ path: Int, _ slot: Int) -> Preset.Place { .init(path: path,
         #expect(u.problems == [])
     }
 
+    @Test func clearsASlot() async throws {
+        let (a, u, folder) = try await start(isLive: true), e = a.editor
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try await wait("live") { a.live.isInStep }
+        let first = u.presets[0]!.blob, playing = u.presets[2]!.blob, sound = u.playingBytes
+        func copies() throws -> [[UInt8]] { try ((try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []).flatMap { try Backup.open(Data(contentsOf: $0)).presets.compactMap(\.bytes) } }
+        var asked: [String] = [], says = false
+        a.confirmReplacing = { t, _, _ in asked.append(t); return says }
+        // nothing to clear in an empty one, and a no changes nothing
+        await a.clear(row: 5); await a.clear(row: 0)
+        #expect(asked == ["Clear “Preset 0” from 1A?"] && u.presets[0]!.blob == first && u.presets[5] == nil)
+        says = true
+        await a.clear(row: 0)
+        #expect(e.message?.text == "Cleared 1A.")
+        #expect(u.presets[0]!.name == "New Preset" && a.unit.presets[0].isBlank && !a.unit.presets[2].isBlank)
+        #expect(try PresetBlob(u.presets[0]!.blob).holdsBlocks == false && copies() == [first])
+        try await wait("live again") { a.live.isInStep }
+        #expect(u.loaded == 2 && u.playingBytes == sound && !u.requests.contains(20))
+        // once clear, it's as good as empty: suggested, and pasted over with nothing to ask
+        a.copy(row: 2)
+        await a.paste(row: 0)
+        #expect(asked.count == 2 && u.presets[0]!.blob == playing)
+        // the one that plays: the unit and the editor go to the empty one
+        try await wait("live once more") { a.live.isInStep }
+        await a.clear(row: 2)
+        try await wait("the empty one") { a.live.isInStep && e.preset.blocks.isEmpty && a.openRow == 2 && !e.hasChanges }
+        #expect(try PresetBlob(u.playingBytes).holdsBlocks == false && u.loaded == 2 && a.suggestedSlot == 2)
+        await a.live.stop()
+        #expect(u.problems == [])
+    }
+
+    @Test func startsAPresetInAnEmptySlot() async throws {
+        let (a, u, folder) = try await start(isLive: true), e = a.editor
+        defer { try? FileManager.default.removeItem(at: folder) }
+        a.confirmReplacing = { t, _, _ in Issue.record("asked: \(t)"); return false }
+        try await wait("live") { a.live.isInStep }
+        let before = u.presets.mapValues(\.blob)
+        // a slot in use isn't touched, and what isn't saved isn't lost without a yes
+        a.newPreset(in: 0)
+        e.toggle(delay)
+        a.confirm = { _ in .stay }
+        a.newPreset(in: 5)
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(u.presets.mapValues(\.blob) == before && e.hasChanges)
+        a.confirm = { _ in .discard }
+        a.newPreset(in: 5)
+        try await wait("the new one") { a.live.isInStep && a.live.slot == 5 && a.openRow == 5 && e.preset.blocks.isEmpty && !e.hasChanges }
+        #expect(u.loaded == 5 && u.presets[5]?.name == "New Preset" && u.presets.filter { $0.key != 5 }.mapValues(\.blob) == before)
+        // built, named and stored there
+        e.put(e.lib.models.first { $0.group == .eq && $0.hasMono }!, at: place(0, 0))
+        e.edit("") { $0.name = "Mine" }
+        #expect(a.destination == .slot(5))
+        #expect(await a.save())
+        #expect(try u.presets[5]!.name == "Mine" && PresetBlob(u.presets[5]!.blob).holdsBlocks && !a.unit.presets[5].isBlank)
+        await a.live.stop()
+        // not live: it opens, and the unit goes on with what it plays
+        a.staysLive = false
+        a.newPreset(in: 7)
+        try await wait("open") { a.openRow == 7 && !a.unit.isBusy }
+        #expect(e.preset.blocks.isEmpty && u.presets[7]?.name == "New Preset" && u.loaded == 5 && u.problems == [])
+    }
+
     @Test func saveStoresOnTheUnit() async throws {
         let (a, u, folder) = try await start(isLive: true), e = a.editor
         defer { try? FileManager.default.removeItem(at: folder) }
@@ -574,7 +655,9 @@ private func place(_ path: Int, _ slot: Int) -> Preset.Place { .init(path: path,
         #expect(a.write(folder.appending(path: "copy.json")) && e.hasChanges && a.file == nil && a.destination == .slot(2))
         try await wait("the unit has it") { value(u, i) == new }
         #expect(await a.save())
-        #expect(try stored(2) == new && !e.hasChanges && a.file == nil && stores() == 1)
+        #expect(try stored(2) == new)
+        #expect(!e.hasChanges, "\(e.message?.text ?? "")")
+        #expect(a.file == nil && stores() == 1, "\(stores())")
         // going to another preset saves this one first
         try await wait("live again") { a.live.isInStep }
         e.set(.number(was), of: k, at: delay)
@@ -744,6 +827,54 @@ extension Windows { @MainActor @Suite(.serialized) struct MouseTests {
         #expect(abs(abs(value() - turned) - 36.0 / 800) < 0.001)
         try await mouse(w, .leftMouseDown, 50, 50, clicks: 2); try await mouse(w, .leftMouseUp, 50, 50, clicks: 2)
         #expect(value() == k.default.double)
+    }
+
+    /// Anywhere in a switch's part of the unit's picture, with the rings lit, which are drawn over all of it.
+    @Test func pickingAFootswitch() async throws {
+        let e = newEditor(), a = AppController(editor: e, unit: UnitLibrary()), size = UnitPicture.size, blank = NSImage(size: .init(width: 760, height: 514))
+        for (i, g) in [ModelGroup.delay, .reverb, .modulation, .eq, .distortion, .filter].enumerated() {
+            e.put(e.lib.models.first { $0.group == g && $0.hasMono }!, at: place(0, i))
+            e.edit("") { $0[place(0, i)]!.footswitch = i + 1 }
+        }
+        let w = try await show(UnitPicture(photo: blank, rings: blank).environment(e).environment(a), size.width, size.height)
+        defer { w.close() }
+        for (dx, dy) in [(0.5, 0.5), (0.03, 0.04), (0.97, 0.04), (0.03, 0.96), (0.97, 0.96), (0.5, 0.2), (0.5, 0.6)] {
+            for f in [2, 1, 3, 6, 4, 5] {
+                let r = UnitPicture.area(f), x = r.minX + r.width * dx, y = r.minY + r.height * dy
+                try await mouse(w, .leftMouseDown, x, y); try await mouse(w, .leftMouseUp, x, y)
+                #expect(a.footswitch == f, "\(dx), \(dy)")
+            }
+        }
+    }
+
+    @Test func theColoursShowInTheirMenu() async throws {
+        let e = newEditor(), a = AppController(editor: e, unit: UnitLibrary())
+        e.put(e.lib.models.first { $0.group == .delay && $0.hasMono }!, at: place(0, 0))
+        e.edit("") { $0[place(0, 0)]!.footswitch = 1 }
+        let w = try await show(ColourMenu(footswitch: 1).environment(e).environment(a), 240, 60)
+        defer { w.close() }
+        // it's filled as it opens, and closed at once
+        final class Opened: @unchecked Sendable { var items: [NSMenuItem] = [] }
+        let opened = Opened(), o = NotificationCenter.default.addObserver(forName: NSMenu.didBeginTrackingNotification, object: nil, queue: nil) { n in
+            guard let m = n.object as? NSMenu else { return }
+            opened.items = m.items
+            m.cancelTrackingWithoutAnimation()
+        }
+        defer { NotificationCenter.default.removeObserver(o) }
+        try await mouse(w, .leftMouseDown, 150, 30); try await mouse(w, .leftMouseUp, 150, 30)
+        for _ in 0..<50 where opened.items.isEmpty { try await Task.sleep(for: .milliseconds(20)) }
+        let items = opened.items
+        #expect(items.map(\.title) == SwitchLook.colours && items.allSatisfy { $0.image != nil && $0.image?.isTemplate == false })
+        if let folder = ProcessInfo.processInfo.environment["HX_PICTURES"] {
+            let v = NSImage(size: .init(width: 640, height: 60), flipped: false) { r in
+                for (i, half) in [NSColor.white, NSColor(white: 0.17, alpha: 1)].enumerated() {
+                    half.setFill(); NSRect(x: 0, y: 30 * i, width: 640, height: 30).fill()
+                    for (k, m) in items.enumerated() { m.image?.draw(in: .init(x: 10 + 52 * k, y: 5 + 30 * i, width: 20, height: 20)) }
+                }
+                return true
+            }
+            try NSBitmapImageRep(data: v.tiffRepresentation!)!.representation(using: .png, properties: [:])!.write(to: URL(filePath: folder).appending(path: "colours.png"))
+        }
     }
 
     @Test func pickingAPlace() async throws {
@@ -1087,5 +1218,23 @@ extension Windows { @MainActor @Suite(.serialized) struct Pictures {
             try NSBitmapImageRep(cgImage: try #require(picture(of: w))).representation(using: .png, properties: [:])!.write(to: dir.appending(path: signedIn ? "tones.png" : "welcome.png"))
             w.close()
         }
+        let (a, u, folder) = try await start(), nam = try NAMCapture(file: madeUpCapture(seed: 1)).samples(matched: false)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        func other(_ n: UInt8) -> [UInt8] { var s = nam; s[8191] = n; return s }
+        u.irs = [1: ("Fender Twin Reverb Clean - SM57 KSM137", nam), 2: ("Plexi Crunch", other(1)), 4: ("My Amp", other(2)), 5: ("412 Greenback SM57", Array(repeating: 1, count: 8192)), 22: ("Acoustic Body", Array(repeating: 2, count: 8192))]
+        var p = Preset(firmware: .amps), b = Preset.Block(try #require(a.editor.lib.models.first { $0.name == "NAM A2 Lite" }))
+        b.values["Index"] = .number(2)
+        try p.place(b, at: place(0, 0), a.editor.lib)
+        for i in [0, 2] { u.presets[i] = ("Uses NAM", try p.build(on: PresetBlob(syntheticBase()), a.editor.lib).bytes) }
+        await a.unit.read()
+        await a.irs.look()
+        let w = NSWindow(contentRect: .init(x: 0, y: 0, width: 760, height: 680), styleMask: [.titled], backing: .buffered, defer: false)
+        w.isReleasedWhenClosed = false
+        w.contentView = NSHostingView(rootView: IRWindow().environment(a.irs).environment(a.unit))
+        w.setContentSize(.init(width: 760, height: 680))
+        w.orderFrontRegardless()
+        try await Task.sleep(for: .seconds(1.5))
+        try NSBitmapImageRep(cgImage: try #require(picture(of: w))).representation(using: .png, properties: [:])!.write(to: dir.appending(path: "irs.png"))
+        w.close()
     }
 }}

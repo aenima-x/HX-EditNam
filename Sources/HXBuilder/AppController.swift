@@ -9,6 +9,7 @@ import UniformTypeIdentifiers
     let editor: Editor, unit: UnitLibrary, live: LiveEditing, favorites: Favorites
     /// Made when its window opens: it looks for the sign-in in the Keychain.
     @ObservationIgnored private(set) lazy var tones = ToneLibrary(unit: unit, folder: replacedFolder)
+    @ObservationIgnored private(set) lazy var irs = IRLibrary(unit: unit, folder: replacedFolder, defaults: editor.defaults) { [unowned self] in editor.library(unitFirmware ?? editor.firmware) }
     /// The sidebar's row that is open in the editor.
     private(set) var openRow: Int?
     private(set) var file: URL?
@@ -26,6 +27,8 @@ import UniformTypeIdentifiers
     enum Tab { case blocks, switches, commands }
     /// The chain, or what takes its place: the footswitches, or Command Center.
     var tab = Tab.blocks
+    /// The one picked in the Footswitches tab.
+    var footswitch = 1
     @ObservationIgnored private let draftFile: URL?
     /// Where what was replaced on the unit is kept.
     @ObservationIgnored let replacedFolder: URL?
@@ -190,7 +193,7 @@ import UniformTypeIdentifiers
     /// Where the preset would go when nobody says otherwise: back to its slot, or to the first empty one.
     var suggestedSlot: Int? {
         if openRow != nil, let s = editor.preset.unitSlot, unit.presets.contains(where: { $0.id == s }) { return s }
-        return unit.presets.first { $0.bytes == nil }?.id ?? unit.presets.first?.id
+        return unit.presets.first(where: \.isBlank)?.id ?? unit.presets.first?.id
     }
 
     /// Stores the preset in a slot of the unit, keeping a copy of what it replaces. Throws what went wrong.
@@ -218,11 +221,11 @@ import UniformTypeIdentifiers
     /// A preset of the unit, as its slot holds it, to paste in another.
     struct Copied: Equatable { let name: String, bytes: [UInt8], serial: String? }
     private(set) var copied: Copied?
-    /// Asks before a preset is replaced: title and explanation. The tests answer for themselves.
-    @ObservationIgnored var confirmReplacing: (String, String) -> Bool = { title, text in
+    /// Asks before a preset is replaced: title, explanation, and the button that goes on. The tests answer for themselves.
+    @ObservationIgnored var confirmReplacing: (String, String, String) -> Bool = { title, text, button in
         let a = NSAlert()
         a.messageText = title; a.informativeText = text
-        a.addButton(withTitle: "Replace"); a.addButton(withTitle: "Cancel")
+        a.addButton(withTitle: button); a.addButton(withTitle: "Cancel")
         return a.runModal() == .alertFirstButtonReturn
     }
     func copy(row: Int) {
@@ -233,17 +236,44 @@ import UniformTypeIdentifiers
     /// Only on the unit it came from: another may run another firmware.
     var canPaste: Bool { canSend && copied != nil && copied?.serial == unit.serial }
     func paste(row: Int) async {
-        guard canPaste, let c = copied, let there = unit.presets.first(where: { $0.id == row }), let folder = replacedFolder, knowsFirmware(), let f = unitFirmware else { return }
-        let at = there.entry.slot, isPlaying = row == (live.slot ?? unit.loaded)
-        if there.bytes != nil {
-            let lost = row == openRow && editor.hasChanges ? " The changes in the editor that aren't saved are lost." : ""
-            guard confirmReplacing("Replace “\(there.entry.name)” in \(at) with “\(c.name)”?", "A copy is kept of what \(at) holds now.\(lost)") else { return }
+        guard canPaste, let c = copied else { return }
+        await put(in: row, asking: { "Replace “\($0.name)” in \($0.slot) with “\(c.name)”?" }, "Replace", done: "Pasted “\(c.name)” in") { lib, there, plays in
+            try Sending(Preset.read(PresetBlob(c.bytes), name: c.name, lib).preset, lib, to: row, replacing: there, loads: plays)
+        }
+    }
+    /// Leaves an empty preset in a slot, named as the unit names those. No request that empties one is known.
+    func clear(row: Int) async {
+        guard canSend, unit.presets.first(where: { $0.id == row })?.isBlank == false else { return }
+        await put(in: row, asking: { "Clear “\($0.name)” from \($0.slot)?" }, "Clear", done: "Cleared") { .clearing(row, $0, replacing: $1, loads: $2) }
+    }
+    /// Starts a preset in an empty slot: it's stored there without blocks, and opened as any other, so live the unit goes to it.
+    func newPreset(in row: Int) {
+        guard canSend, unit.presets.first(where: { $0.id == row })?.isBlank == true, knowsFirmware(), let f = unitFirmware else { return }
+        leave { Task { await self.start(in: row, f) } }
+    }
+    private func start(in row: Int, _ f: Firmware) async {
+        guard let there = unit.presets.first(where: { $0.id == row }), there.isBlank else { return }
+        do {
+            var bytes = there.bytes
+            if bytes == nil { bytes = try await unit.send(.clearing(row, editor.library(f), replacing: nil, loads: false), keepCopy: { _ in }).bytes.bytes }
+            if live.isOn { if row == live.slot { live.readAgain() } else { live.load(row) } } else if let bytes {
+                editor.firmware = f
+                try editor.open(bytes, name: Preset(firmware: f).name, slot: row)
+                openRow = row; file = nil
+            }
+            editor.say("A new preset in \(there.entry.slot).")
+        } catch { editor.say(error.localizedDescription) }
+    }
+    private func put(in row: Int, asking title: (PresetEntry) -> String, _ button: String, done: String, _ make: (ModelLibrary, [UInt8]?, Bool) throws -> Sending) async {
+        guard let there = unit.presets.first(where: { $0.id == row }), let folder = replacedFolder, knowsFirmware(), let f = unitFirmware else { return }
+        let at = there.entry.slot, isPlaying = row == (live.slot ?? unit.loaded), loses = row == openRow && editor.hasChanges
+        if !there.isBlank || loses {
+            guard confirmReplacing(title(there.entry), "A copy is kept of what \(at) holds now.\(loses ? " The changes in the editor that aren't saved are lost." : "")", button) else { return }
         }
         do {
-            let lib = editor.library(f), preset = try Preset.read(PresetBlob(c.bytes), name: c.name, lib).preset
-            let sent = try await unit.send(Sending(preset, lib, to: row, replacing: there.bytes, loads: isPlaying), keepCopy: Self.copy(there.entry, in: folder))
+            let sent = try await unit.send(make(editor.library(f), there.bytes, isPlaying), keepCopy: Self.copy(there.entry, in: folder))
             if live.isOn { if isPlaying { live.readAgain() } } else if openRow == row { openRow = nil }
-            editor.say("Pasted “\(c.name)” in \(at)." + (sent.loadProblem.map { " It isn't playing: \($0)" } ?? ""))
+            editor.say("\(done) \(at)." + (sent.loadProblem.map { " It isn't playing: \($0)" } ?? ""))
         } catch { editor.say(error.localizedDescription) }
     }
 

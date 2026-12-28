@@ -80,6 +80,11 @@ extension Preset {
         if let why = problems(lib).first { throw PresetError(why) }
         return try PresetBuilder.build(base: base, spec: spec(lib), table: lib.table, irMD5s: irMD5s)
     }
+    /// A preset without blocks, footswitches or commands, for clearing a slot. `problems` refuses one, as the page does, so
+    /// that nobody stores it by mistake; the unit has them of its own.
+    public static func empty(on base: PresetBlob, _ lib: ModelLibrary) throws -> PresetBlob {
+        try PresetBuilder.build(base: base, spec: Preset(firmware: lib.firmware).spec(lib), table: lib.table)
+    }
 
     /// Whether the preset has a block that needs the MD5s of the unit's IRs.
     public func usesIRs(_ lib: ModelLibrary) -> Bool { blocks.contains { lib[$0.model]?.blockType == FirmwareModel.irType } }
@@ -189,4 +194,9 @@ extension Preset {
             return Command(source: src, type: type, values: vals)
         }
     }
+}
+
+extension PresetBlob {
+    /// Whether it has any block.
+    public var holdsBlocks: Bool { (try? body()[0]?[22]?.array)?.contains(where: PresetBuilder.holdsBlock) ?? true }
 }

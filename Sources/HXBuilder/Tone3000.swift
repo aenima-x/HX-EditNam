@@ -316,11 +316,6 @@ struct Page<T: Decodable>: Decodable { var data: [T]? }
     }
     /// A .wav that HX Edit imports.
     private func copy() throws -> @Sendable (IREntry, [UInt8]) throws -> Void {
-        guard let folder else { throw ToneService.Failure("There's nowhere to keep a copy of what would be replaced.") }
-        return { e, samples in
-            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            let name = "IR \(e.slot) \(e.name) \(Date.now.formatted(.iso8601.time(includingFractionalSeconds: true)))".replacing("/", with: "-").replacing(":", with: ".")
-            try irWave(samples).write(to: folder.appending(path: name + ".wav"), options: .withoutOverwriting)
-        }
+        try irCopies(in: folder)
     }
 }

@@ -9,7 +9,15 @@ public struct Sending: Sendable {
     public var replacing: [UInt8]?
     /// Whether the unit should play it afterwards.
     public var loads: Bool
+    /// An empty preset goes in the slot.
+    private(set) var clears = false
 
+    /// Leaves a preset without blocks in the slot, named as the unit names those.
+    public static func clearing(_ slot: Int, _ library: ModelLibrary, replacing: [UInt8]?, loads: Bool) -> Sending {
+        var s = Sending(Preset(firmware: library.firmware), library, to: slot, replacing: replacing, loads: loads)
+        s.clears = true
+        return s
+    }
     public init(_ preset: Preset, _ library: ModelLibrary, to slot: Int, replacing: [UInt8]?, loads: Bool) {
         self.preset = preset; self.library = library; self.slot = slot; self.replacing = replacing; self.loads = loads
     }
@@ -37,7 +45,7 @@ extension UnitSession {
         }
         var irs: [Int: String] = [:]
         if s.preset.usesIRs(s.library) { for ir in try irList() where !ir.md5.isEmpty { irs[ir.slot] = ir.md5 } }
-        let bytes = try s.preset.unitBytes(orOn: other, s.library, irMD5s: irs)
+        let bytes = try s.clears ? Preset.empty(on: other, s.library) : s.preset.unitBytes(orOn: other, s.library, irMD5s: irs)
         if let there { try keepCopy(there) }
         try store(bytes, name: s.name, at: s.slot)
         guard s.loads else { return .init(bytes: bytes, loaded: false, loadProblem: nil) }

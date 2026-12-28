@@ -48,7 +48,7 @@ runs: a preset for another build can lock it up.
 | `HXUSB/USBDevice`, `Channel` | The unit's data interface (IOUSBHost), and the two connections over it (`web/flasher.js`) |
 | `HXUSB/UnitSession`, `HXUnit` | The requests to the unit; one session at a time, with a pause between them |
 | `HXUSB/Sending` | Storing a preset in a slot: the checks before it, the copy of what it replaces, and reading it back |
-| `HXUSB/IRSlots` | Storing a capture in an IR slot, as `putNam` in `web/flasher.js` |
+| `HXUSB/IRSlots` | Storing, renaming and deleting what IR slots hold, as in `web/flasher.js` (`putNam`, `rename`, `remove`) |
 | `HXUSB/GlobalSettings` | The unit's own settings, by HX Edit's numbers |
 | `HXUSB/Backup` | A file of presets, in the setup page's format, so that page can put them back |
 | `HXCore/LiveChanges`, `HXUSB/LiveLink`, `HXBuilder/LiveEditing` | Editing what the unit plays |
@@ -56,6 +56,7 @@ runs: a preset for another build can lock it up.
 | `HXBuilder/UnitLibrary` | The sidebar's presets: the unit's, read all at once, or a backup's |
 | `HXBuilder/AppController` | Opening, saving, backing up, and the draft kept between launches |
 | `HXBuilder/Favorites` | Blocks kept with their settings, in a file on the Mac |
+| `HXBuilder/IRLibrary`, `IRWindow` | The IR slots, and your own files in them |
 | `HXBuilder/Tone3000`, `ToneWindow` | TONE3000's sign-in and tones, and its window |
 | `HXBuilder/*View`, `BlockEditor`, `ModelBrowser` | The window, and the sheets for sending (`SendView`), for the unit's firmware (`FirmwareView`) and for the unit's settings (`SettingsView`) |
 
@@ -96,6 +97,10 @@ shows: the app doesn't read or change those.
 
 A right click on a preset in the sidebar copies it, and on another slot pastes it there, in the same order. It's what the slot holds, byte
 for byte, and only from the unit that is plugged in: a backup doesn't say which firmware it was made for.
+
+Clear, in the same menu, asks and then stores an empty preset named "New Preset" in the slot, in the same order as any other: a copy of what
+was there is kept. Neither HX Edit's captures nor the page have a request that empties a single slot.
+New Preset Here, on an empty slot, stores one like that and opens it: live, the unit goes to it.
 
 ## Live editing
 
@@ -179,6 +184,18 @@ settings, with `hx-preset-builder://callback` as redirect address if it asks for
 
 Signing in, listening to a capture and keeping it in a slot have been done with the real TONE3000 and a real unit. The tests use
 made-up ones.
+
+## IRs and your own captures
+
+Unit > IRs and NAM Captures (⌘I): the 128 User IR slots, which presets use each, and adding, renaming, exporting and deleting
+(`IRLibrary`, `IRWindow`). The requests are HX Edit's, as `web/flasher.js` makes them: op 9 stores, 10 renames, 11 reads, 15 deletes.
+
+- A `.nam` is converted as on the setup page, and has to be A2 Lite. NAM A2 Lite's Model knob only reaches slots 1 to 21, so captures go there.
+- A `.wav` or `.aif` becomes what HX Edit's guide describes: 48 kHz, mono (the left channel), 2,048 samples, cut or filled with
+  silence. Its level isn't changed. HX Edit's own conversion hasn't been compared with this one.
+- A capture is told from an IR by its header, so a converted one that was exported as `.wav` comes back as it was.
+- What is replaced or deleted goes to the Replaced Presets folder as a `.wav` first, and nothing is changed if the slot isn't what it was
+  when the unit was read.
 
 ## The command line tool
 

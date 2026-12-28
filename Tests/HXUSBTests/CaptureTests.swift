@@ -70,6 +70,37 @@ import Testing
             #expect(kept.value?.1 == (good ? a.samples : nil))
         }
     }
+    @Test func renamesLikeTheWebPage() async throws {
+        let mine = unit(), theirs = unit(), c = try capture(1)
+        for u in [mine, theirs] { u.irs[5] = ("Old", c.samples) }
+        try await HXUnit { mine }.session { try $0.rename(slot: 5, to: " Ñu ", expecting: c.md5) }
+        _ = try pageSession(theirs, "await api.rename(5, \"\\u00d1u\", ms => new Promise(r => setTimeout(r, ms))); return [];")
+        #expect(mine.irs[5]!.name == "Ñu" && theirs.irs[5]!.name == "Ñu" && mine.irs[5]!.samples == c.samples)
+        #expect(mine.requests == theirs.requests && beatless(mine) == beatless(theirs) && mine.problems == [])
+    }
+    @Test func deletesWhatWasReadAndKeepsIt() async throws {
+        let u = unit(), c = try capture(1), kept = Kept(), h = HXUnit { u }
+        u.irs[5] = ("Mine", c.samples)
+        await #expect(throws: USBError.self) { try await h.session { try $0.remove(slot: 5, expecting: "another") { _, _ in } } }
+        await #expect(throws: USBError.self) { try await h.session { try $0.remove(slot: 5, expecting: c.md5) { _, _ in throw USBError.refused("no room") } } }
+        #expect(u.irs[5] != nil && !u.requests.contains(15))
+        try await h.session { try $0.remove(slot: 5, expecting: c.md5) { e, s in kept.set(e.name, s) } }
+        #expect(u.irs[5] == nil && u.irs[1] != nil && kept.value?.0 == "Mine" && kept.value?.1 == c.samples && u.problems == [])
+        #expect(u.requests.suffix(4) == [13, 11, 15, 13])
+    }
+    /// An IR isn't muted, but a capture in its place is, first. Captures don't go where NAM can't reach.
+    @Test func storesIRs() async throws {
+        let u = unit(), c = try capture(1), h = HXUnit { u }
+        let ir = SlotCapture(name: "Cab", samples: [UInt8](repeating: 0, count: 8188) + [0, 0, 0x80, 0x3F])
+        #expect(c.isNAM && !ir.isNAM)
+        try await h.session { try $0.store(ir, in: 128, expecting: "", keepCopy: nil) }
+        #expect(u.irWrites.map(\.samples) == [ir.samples] && u.irs[128]?.name == "Cab")
+        u.irs[4] = ("Amp", c.samples)
+        try await h.session { try $0.store(ir, in: 4, expecting: c.md5, keepCopy: nil) }
+        #expect(u.irWrites.dropFirst().map(\.samples) == [c.muted, ir.samples])
+        await #expect(throws: USBError.self) { try await h.session { try $0.store(c, in: 22, expecting: "", keepCopy: nil) } }
+        #expect(u.irWrites.count == 3 && u.problems == [])
+    }
     private final class Kept: @unchecked Sendable { var value: (String, [UInt8])?; func set(_ n: String, _ s: [UInt8]) { value = (n, s) } }
 
     @Test func names() {

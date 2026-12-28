@@ -6,6 +6,7 @@ struct PresetSidebar: View {
     @Environment(AppController.self) private var app
     @Environment(UnitLibrary.self) private var unit
     @Environment(Editor.self) private var editor
+    @Environment(\.openWindow) private var openWindow
     @State private var search = ""
 
     static func slot(_ i: Int) -> String { PresetEntry.slot(i) }
@@ -20,12 +21,15 @@ struct PresetSidebar: View {
                         Spacer(minLength: 0)
                         if unit.loaded == p.id { Image(systemName: "speaker.wave.2.fill").font(.caption).foregroundStyle(.tint).help("Loaded on the unit") }
                     }
-                    .opacity(p.bytes == nil ? 0.45 : 1)
+                    .opacity(p.isBlank ? 0.45 : 1)
                     .contentShape(.rect)
                     .contextMenu {
                         Button("Copy “\(p.entry.name)”") { app.copy(row: p.id) }.disabled(p.bytes == nil || unit.source != .unit)
                         Button(app.copied.map { "Paste “\($0.name)” in \(p.entry.slot)" } ?? "Paste") { Task { await app.paste(row: p.id) } }
                             .disabled(!app.canPaste || app.copied?.bytes == p.bytes)
+                        Divider()
+                        Button("New Preset Here") { app.newPreset(in: p.id) }.disabled(!app.canSend || !p.isBlank)
+                        Button("Clear \(p.entry.slot)…", role: .destructive) { Task { await app.clear(row: p.id) } }.disabled(!app.canSend || p.isBlank)
                     }
                     .selectionDisabled(p.bytes == nil)
                     .tag(p.id)
@@ -68,6 +72,8 @@ struct PresetSidebar: View {
                 Button("Back Up…") { Task { await app.backUp() } }
             }
             .controlSize(.small).disabled(!unit.isConnected || unit.isBusy)
+            Button("IRs and NAM Captures…", systemImage: "waveform") { openWindow(id: IRWindow.id) }.controlSize(.small)
+                .help("Put your own .nam captures and .wav IRs on the unit, rename them or delete them")
             if let n = unit.otherModel, !unit.presets.isEmpty { Text(Self.other(n)).font(.caption).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true) }
             if unit.isConnected, app.unitFirmware == nil {
                 Button("Choose Its Firmware…", systemImage: "exclamationmark.triangle.fill") { app.showsFirmware = true }.controlSize(.small).tint(.orange)

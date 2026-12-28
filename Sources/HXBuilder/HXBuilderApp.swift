@@ -16,6 +16,10 @@ import SwiftUI
             if let app = delegate.app { ToneWindow().environment(app.tones).environment(app.unit) }
         }
         .windowResizability(.contentSize).defaultLaunchBehavior(.suppressed)
+        Window("IRs and NAM Captures", id: IRWindow.id) {
+            if let app = delegate.app { IRWindow().environment(app.irs).environment(app.unit) }
+        }
+        .defaultSize(width: 760, height: 680).defaultLaunchBehavior(.suppressed)
     }
 }
 
@@ -92,6 +96,7 @@ struct MenuCommands: Commands {
             Button("Back Up Presets…") { Task { await app.backUp() } }.disabled(!unit.isConnected || unit.isBusy)
             Divider()
             Button("Global Settings…") { app.showsSettings = true }.keyboardShortcut("g").disabled(!unit.isConnected || unit.isBusy)
+            Button("IRs and NAM Captures…") { openWindow(id: IRWindow.id) }.keyboardShortcut("i")
             Button("Captures from TONE3000…") { openWindow(id: ToneWindow.id) }.keyboardShortcut("t")
             Divider()
             Button("Open Backup…") { app.openBackup() }

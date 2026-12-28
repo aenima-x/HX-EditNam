@@ -18,6 +18,11 @@ public struct NAMCapture: Sendable {
     private static let unitLevel = 11.5
     static let target = -18.0
 
+    /// Whether an IR slot's samples are a capture, by their header.
+    public static func isOne(_ samples: [UInt8]) -> Bool {
+        samples.count == sampleCount * 4 && Array(samples[0..<12]) == [0.5, -0.5, Float(c)].flatMap { x in withUnsafeBytes(of: x.bitPattern.littleEndian) { Array($0) } }
+    }
+
     public init(file: Data) throws {
         guard let d = try? JSONDecoder().decode(JSON.self, from: file), let kind = d["architecture"]?.text else { throw PresetError("This isn't a NAM capture.") }
         func list(_ j: JSON?) -> [JSON] { if case .array(let a)? = j { a } else { [] } }

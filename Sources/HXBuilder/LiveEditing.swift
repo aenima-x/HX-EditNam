@@ -125,10 +125,10 @@ import Observation
             if case .slot = taking { taking = .nothing }
         case .selected(let pos):
             if isInStep, let p = Preset.Place(position: pos), editor.preset[p] != nil { editor.selection = .place(p) }
-        case .playing(let entry, let blob): compare(entry, blob, l)
+        case .playing(let entry, let blob, let sends): compare(entry, blob, l, isCurrent: l.isCurrent(after: sends))
         }
     }
-    private func compare(_ entry: PresetEntry, _ blob: PresetBlob, _ l: LiveLink) {
+    private func compare(_ entry: PresetEntry, _ blob: PresetBlob, _ l: LiveLink, isCurrent: Bool) {
         let lib = editor.library(firmware() ?? editor.firmware)
         guard let o = try? Preset.read(running: blob, name: entry.name, lib) else {
             if state == .starting { problem = "The editor can't read what the unit plays in \(entry.slot). Pick another preset." }
@@ -161,7 +161,7 @@ import Observation
         case .nothing: break
         }
         // an edit on its way would come back as a change made on the unit
-        guard l.isIdle, !editor.isDragging, .now - lastEdit >= quiet else { return }
+        guard isCurrent, l.isIdle, !editor.isDragging, .now - lastEdit >= quiet else { return }
         guard var known = playing else {                        // at the start, or after a pause
             var p = new.preset
             let d = editor.preset.differences(from: &p, lib), sameSlot = entry.index == slot || editor.preset.unitSlot == entry.index

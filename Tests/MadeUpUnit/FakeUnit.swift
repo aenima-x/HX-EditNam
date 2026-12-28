@@ -22,8 +22,8 @@ final class FakeUnit: USBLink, @unchecked Sendable {
     var refusesChanges = false
     /// The unit's own settings, by HX Edit's numbers.
     var settings: [Int: MPValue] = [0: .bool(true), 2: .bool(false), 3: .bool(true), 80: .bool(false)]
-    /// IR slots from 3 on, and everything written to them.
-    var irs: [Int: (name: String, samples: [UInt8])] = [:]
+    /// Its IR slots, and everything written to them. One of silence, to begin with.
+    var irs: [Int: (name: String, samples: [UInt8])] = [1: ("Cab é", Array(repeating: 0, count: 8192))]
     var irWrites: [(slot: Int, samples: [UInt8])] = []
     /// As the real one does: no places for the split and merge while path B is empty.
     var playingBytes: [UInt8] {
@@ -130,7 +130,7 @@ final class FakeUnit: USBLink, @unchecked Sendable {
                 }))
             case (2, 4): reply(1, .null); reply(0, presets[slot!].map { .raw($0.blob) } ?? .null)
             case (2, 13):
-                reply(0, .array([.dict([112: .int(0), 109: .cString("Cab é"), 104: .cString("0123abcd")]), .dict([112: .int(1), 109: .cString(""), 104: .cString("")])]
+                reply(0, .array((irs[2] == nil ? [.dict([112: .int(1), 109: .cString(""), 104: .cString("")])] : [])
                     + irs.sorted { $0.key < $1.key }.map { .dict([112: .int($0.key - 1), 109: .cString($0.value.name), 104: .cString(SlotCapture.md5($0.value.samples))]) }))
             case (2, 11): message(port, 10240, .dict([102: .int(id), 103: .int(0), 104: .raw(irs[m[101]![112]!.int! + 1]!.samples)]))
             case (2, 9):
@@ -140,6 +140,14 @@ final class FakeUnit: USBLink, @unchecked Sendable {
                 irs[slot] = (a[109]!.text!, b)
                 irWrites.append((slot, b))
                 reply(1, .null)
+            case (2, 10):
+                let a = m[101]!, slot = a[112]!.int! + 1
+                if irs[slot] == nil { problems.append("renaming an empty IR slot") }
+                irs[slot]?.name = a[109]!.text!
+                reply(1, .null)
+            case (2, 15):
+                if irs.removeValue(forKey: m[101]![112]!.int! + 1) == nil { problems.append("deleting an empty IR slot") }
+                reply(0, .null)
             case (6, 22): message(port, 4, .dict([105: .int(9), 106: .dict([102: .int(id), 103: .int(0), 104: .raw(playingBytes)])]))
             case (6, 23): reply(0, .dict([107: .int(0), 108: .int(loaded), 109: .cString(presets[loaded]!.name)]), 6)
             case (6, 24): reply(0, .dict([118: m[101]![118]!, 119: settings[m[101]![118]!.int!]!]), 6)

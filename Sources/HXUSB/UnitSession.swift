@@ -20,11 +20,11 @@ public struct IREntry: Equatable, Sendable {
 }
 
 /// An open conversation with the unit. Every request is one HX Edit makes itself (docs/hxedit-preset-format.md, "On the
-/// wire"). Only `store`, `storeIR`, `savePlaying` and `set` change what is stored on the unit; `load` and `make` what it plays.
+/// wire"). Only `store`, `storeIR`, `rename`, `remove`, `savePlaying` and `set` change what is stored on the unit; `load` and `make` what it plays.
 public final class UnitSession {
     private enum Op: Int {
         case presets = 1, preset = 4, irs = 13, runningPreset = 22, current = 23, setting = 24, setSetting = 25, globals = 85
-        case storeIR = 9, irSamples = 11
+        case storeIR = 9, renameIR = 10, irSamples = 11, removeIR = 15
         case store = 8, load = 20, knob = 30, onOff = 41, savePlaying = 71, endStoring = 254, beginStoring = 255
     }
     private enum MessageType { static let request: UInt16 = 2, notification: UInt16 = 4, live: UInt16 = 6 }
@@ -242,12 +242,18 @@ public final class UnitSession {
         let sum = stride(from: 0, to: samples.count, by: 4).reduce(UInt32(0)) { $0 &+ LE.u32(samples, $1) }, md5 = SlotCapture.md5(samples)
         try ask(.storeIR, .dict([112: .int(slot - 1), 113: .int(Int(sum)), 109: .cString(name), 114: .int(1), 115: .int(3),
                                  123: .bool(false), 124: .bool(false), 125: .int(0), 110: .raw(samples)]), orWorking: true)
+        try waitForIR(slot, "didn't end up holding “\(name)”. Send it again") { $0?.md5 == md5 }
+    }
+    func requestRename(_ slot: Int, _ name: String) throws { try ask(.renameIR, .dict([112: .int(slot - 1), 109: .cString(name)]), orWorking: true) }
+    func requestRemoval(_ slot: Int) throws { try ask(.removeIR, .dict([112: .int(slot - 1)])) }
+    /// The unit's list says when a change is done.
+    func waitForIR(_ slot: Int, _ failure: String, until isDone: (IREntry?) -> Bool) throws {
         let deadline = ContinuousClock.now + .seconds(30)
         while .now < deadline {
-            if try irList().contains(where: { $0.slot == slot && $0.md5 == md5 }) { return }
+            if isDone(try irList().first { $0.slot == slot }) { return }
             try rest(0.5)
         }
-        throw USBError.refused("IR slot \(slot) didn't end up holding the capture. Send it again.")
+        throw USBError.refused("IR slot \(slot) \(failure).")
     }
 
     /// The IR slots.

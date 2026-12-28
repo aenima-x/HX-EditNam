@@ -166,7 +166,7 @@ public struct PresetBuilder {
 
     // MARK: Blocks
 
-    private static func holdsBlock(_ blk: MPValue) -> Bool { blk[19] == .int(6) || blk[19] == .int(7) }
+    static func holdsBlock(_ blk: MPValue) -> Bool { blk[19] == .int(6) || blk[19] == .int(7) }
     private static func plain(_ v: KnobValue) -> MPValue {
         switch v { case .bool(let b): .bool(b); case .number(let x): .float(x) }
     }

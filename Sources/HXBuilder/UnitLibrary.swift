@@ -10,7 +10,13 @@ import Observation
         let entry: PresetEntry
         /// Nil for an empty slot.
         let bytes: [UInt8]?
+        /// Nothing to lose in it: an empty slot, or a preset with neither a name of its own nor blocks, as `clear` leaves.
+        let isBlank: Bool
         var id: Int { entry.index }
+        init(entry: PresetEntry, bytes: [UInt8]?) {
+            self.entry = entry; self.bytes = bytes
+            isBlank = bytes.map { entry.name == Preset(firmware: .stock).name && (try? PresetBlob($0))?.holdsBlocks == false } ?? true
+        }
     }
     enum Source: Equatable { case none, unit, file(String) }
     enum State: Equatable { case idle, reading(Double), sending, failed(String) }
@@ -122,16 +128,26 @@ import Observation
     }
     /// Stores a capture in an IR slot. `keepCopy` gets what it replaces, before anything is written.
     func store(_ c: SlotCapture, in slot: Int, keepCopy: (@Sendable (IREntry, [UInt8]) throws -> Void)?) async throws {
-        guard isConnected, let known = irEntries, !isBusy else { throw USBError.refused("Read the unit first.") }
-        let expecting = known.first { $0.slot == slot }?.md5 ?? ""
+        let expecting = irEntries?.first { $0.slot == slot }?.md5 ?? ""
+        try await changeIRs { try $0.store(c, in: slot, expecting: expecting, keepCopy: keepCopy) }
+    }
+    /// Changes IR slots in one session, and shows what they hold after it, also when it fails.
+    func changeIRs(_ work: @escaping @Sendable (UnitSession) throws -> Void) async throws {
+        guard isConnected, irEntries != nil, !isBusy else { throw USBError.refused("Read the unit first.") }
+        guard try unit.check() == serial else { throw USBError.refused("Another HX Effects is plugged in now. Read its presets first.") }
         let result = await alone { unit in
             try await unit.session { s in
-                try s.store(c, in: slot, expecting: expecting, keepCopy: keepCopy)
+                try work(s)
                 return try s.irList()
             }
         }
         if case .failure = result, isConnected, let now = try? await alone({ try await $0.session { try $0.irList() } }).get() { irEntries = now }
         irEntries = try result.get()
+    }
+    /// The samples of some IR slots.
+    func samples(of e: [IREntry]) async throws -> [Int: [UInt8]] {
+        guard isConnected, !isBusy else { throw USBError.refused("The unit is busy. Try again in a moment.") }
+        return try await alone { try await $0.session { s in try Dictionary(uniqueKeysWithValues: e.map { ($0.slot, try s.samples(of: $0)) }) } }.get()
     }
     /// Reads the levels again: they can be changed on the unit too.
     func readLevels() async throws {
