@@ -10,6 +10,15 @@ struct UnsavedMark: View {
     }
 }
 
+private struct PlayingMark: View {
+    @Environment(\.backgroundProminence) private var background
+    var body: some View {
+        // on the selected row, which is as blue as the mark, it's white
+        Image(systemName: "speaker.wave.2.fill").font(.caption).foregroundStyle(background == .increased ? AnyShapeStyle(.white) : AnyShapeStyle(.tint))
+            .help("Loaded on the unit")
+    }
+}
+
 struct PresetSidebar: View {
     @Environment(AppController.self) private var app
     @Environment(UnitLibrary.self) private var unit
@@ -23,12 +32,13 @@ struct PresetSidebar: View {
         List(selection: Binding { app.openRow } set: { if let r = $0 { app.open(row: r) } }) {
             Section(title) {
                 ForEach(unit.presets.filter { search.isEmpty || $0.entry.name.localizedCaseInsensitiveContains(search) || $0.entry.slot.lowercased().hasPrefix(search.lowercased()) }) { p in
-                    HStack(spacing: 8) {
-                        Text(p.entry.slot).font(.callout.monospacedDigit()).foregroundStyle(.secondary).frame(width: 32, alignment: .leading)
+                    HStack(spacing: 5) {
+                        Text(p.entry.slot).font(.callout.monospacedDigit()).foregroundStyle(.secondary).frame(width: 28, alignment: .leading)
+                        // before the name, with its room always kept: a long name can't push it out
+                        UnsavedMark().opacity(app.isUnsaved(row: p.id) ? 1 : 0).accessibilityHidden(!app.isUnsaved(row: p.id))
                         Text(p.bytes == nil ? "Empty" : p.entry.name).lineLimit(1)
-                        if app.isUnsaved(row: p.id) { UnsavedMark() }
                         Spacer(minLength: 0)
-                        if unit.loaded == p.id { Image(systemName: "speaker.wave.2.fill").font(.caption).foregroundStyle(.tint).help("Loaded on the unit") }
+                        if unit.loaded == p.id { PlayingMark() }
                     }
                     .opacity(p.isBlank ? 0.45 : 1)
                     .contentShape(.rect)

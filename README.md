@@ -124,7 +124,7 @@ One switch can do up to eight things together: more drive, more echo and a boost
 <img src="docs/images/presets.png" width="232" align="right" alt="The list of presets">
 
 The list on the left is what your pedal holds. Click a preset and the pedal changes to it. The little speaker marks the one
-that's playing. An orange dot next to a name means you changed that preset and haven't saved it yet.
+that's playing. An orange dot before a name means you changed that preset and haven't saved it yet.
 
 **Right-click** a preset to:
 

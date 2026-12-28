@@ -110,7 +110,7 @@ struct LiveBar: View {
     @Environment(UnitLibrary.self) private var unit
 
     var body: some View {
-        let live = app.live, slot = live.slot.map(PresetSidebar.slot) ?? "?", idle = live.state == .on && !unit.isBusy
+        let live = app.live, slot = live.slot.map(PresetSidebar.slot) ?? "?", idle = live.state == .on && !unit.isBusy && !live.isPaused
         HStack(spacing: 10) {
             LiveBolt(live: live)
             VStack(alignment: .leading, spacing: 2) {
@@ -121,7 +121,7 @@ struct LiveBar: View {
             if live.problem != nil { Button("Dismiss", systemImage: "xmark") { live.clearProblem() }.labelStyle(.iconOnly).buttonStyle(.plain) }
             if !live.isOn, app.canGoLive { Button("Go Live") { Task { await app.toggleLive() } } }
             if live.isOn {
-                if live.isInStep { Button("Save in \(slot)") { Task { await app.saveLive() } }.disabled(!idle || !editor.hasChanges) } else {
+                if live.isInStep || live.isPaused { Button("Save in \(slot)") { Task { await app.saveLive() } }.disabled(!idle || !editor.hasChanges) } else {
                     Button("Discard and Open \(slot)") { live.readAgain() }.disabled(!idle).help("Drop what's here, and open what the unit plays")
                     Button("Apply to \(slot)") { Task { await app.apply() } }.help("Store what's here in \(slot), and play it").buttonStyle(.borderedProminent).disabled(!idle)
                 }
@@ -133,7 +133,7 @@ struct LiveBar: View {
     private func status(_ slot: String) -> String {
         let live = app.live
         if live.state == .starting { return "Reading what the unit plays…" }
-        if unit.isBusy { return "Live editing goes on in a moment." }
+        if unit.isBusy || live.isPaused { return "Live editing goes on in a moment." }
         if live.isRearranged { return "\(slot) has blocks on both paths at the same place. Here they're moved along: Apply stores it like this, and then it's edited live." }
         if live.isApart { return "Not live: what you change here doesn't reach the unit. It's playing \(slot), and this is something else." }
         if let w = live.waiting { return "Click Apply to hear this change: \(w). It's stored in \(slot) and loaded again. Knobs and on/off still go over by themselves." }

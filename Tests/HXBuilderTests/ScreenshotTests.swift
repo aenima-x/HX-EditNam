@@ -77,11 +77,20 @@ extension Windows { @MainActor @Suite(.serialized) struct Screenshots {
         let (a, _, folder) = try await unit(), e = a.editor
         defer { try? FileManager.default.removeItem(at: folder) }
         e.selection = .place(place(0, 5))
+        // something changed and not saved, to show its dot
+        let echo = try #require(e.preset[place(0, 5)]), feedback = try #require(e.lib[echo.model]?.knobs.first { $0.id == "Feedback" })
+        e.set(.number(0.45), of: feedback, at: place(0, 5))
+        for _ in 0..<200 where !(a.live.isInStep && e.hasChanges) { try await Task.sleep(for: .milliseconds(20)) }
+        #expect(a.live.isInStep && a.isUnsaved(row: 2))
         try await take("editor", main(a), 1320, 860, isMain: true, sharp: false, part: [("chain", .init(x: 236, y: 122, width: 782, height: 358)), ("presets", .init(x: 0, y: 54, width: 232, height: 520)), ("models", .init(x: 1025, y: 54, width: 295, height: 640))])
         e.selection = .place(place(0, 2))
+        await a.irs.look()                                      // as the block does: live editing goes on after it
+        for _ in 0..<500 where !a.live.isInStep { try await Task.sleep(for: .milliseconds(20)) }
         try await take("", main(a), 1320, 860, isMain: true, part: [("nam", .init(x: 236, y: 476, width: 818, height: 382))])
         a.tab = .switches
         a.footswitch = 5
+        for _ in 0..<500 where !a.live.isInStep { try await Task.sleep(for: .milliseconds(20)) }
+        #expect(a.live.isInStep)
         try await take("footswitches", main(a), 1320, 960, isMain: true, sharp: false)
         a.tab = .blocks
         for (p, n) in [(place(0, 5), "Wide tape echo"), (place(0, 1), "Always-on drive"), (place(0, 7), "Church reverb"), (place(0, 0), "Funk squeeze")] { try a.favorites.add(e.preset[p]!, as: n, snapshot: 0, firmware: .amps) }
@@ -93,7 +102,7 @@ extension Windows { @MainActor @Suite(.serialized) struct Screenshots {
         defer { try? FileManager.default.removeItem(at: folder) }
         a.tab = .commands
         a.editor.edit("") { try $0.add(CommandExample.all[0]) }
-        try await take("", main(a), 1320, 860, isMain: true, part: [("commands", .init(x: 236, y: 226, width: 782, height: 426))])
+        try await take("", main(a), 1320, 860, isMain: true, part: [("commands", .init(x: 236, y: 226, width: 818, height: 426))])
         await a.live.stop()
         try await take("send", SendView().environment(a).environment(a.editor).environment(a.unit), 460, 330)
         await a.irs.look()

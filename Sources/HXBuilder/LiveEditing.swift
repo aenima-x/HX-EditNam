@@ -52,6 +52,9 @@ import Observation
     /// Everything the editor has, the unit plays.
     var isInStep: Bool { state == .on && playing != nil && waiting == nil && !isApart }
 
+    /// The unit is being used for something else, such as reading its captures: what's edited goes over right after.
+    var isPaused: Bool { state == .on && playing == nil && waiting == nil && !isApart }
+
     // MARK: On and off
 
     /// Opens what the unit plays. `keepsWork`: what the editor has stays if it would be lost, and the two are apart.

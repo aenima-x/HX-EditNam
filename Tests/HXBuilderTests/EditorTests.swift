@@ -545,6 +545,12 @@ func place(_ path: Int, _ slot: Int) -> Preset.Place { .init(path: path, slot: s
         defer { try? FileManager.default.removeItem(at: folder) }
         try await wait("live") { a.live.isInStep }
         #expect(a.openRow == 2 && e.preset.name == "Preset 2" && !e.hasChanges && !u.requests.contains(where: writes.contains))
+        // while the unit is read it's paused, which is nothing to apply
+        async let levels: () = a.unit.readLevels()
+        try await wait("paused") { a.live.isPaused }
+        #expect(!a.live.isInStep && !a.live.isApart && a.live.waiting == nil)
+        try await levels
+        try await wait("live after it") { a.live.isInStep && !a.live.isPaused }
         // off, it stays off
         await a.toggleLive()
         await a.readUnit()
@@ -1190,6 +1196,12 @@ extension Windows { @MainActor @Suite(.serialized) struct Pictures {
             try await Task.sleep(for: .seconds(2))
             let rep = NSBitmapImageRep(cgImage: try #require(picture(of: w)))
             try rep.representation(using: .png, properties: [:])!.write(to: dir.appending(path: "\(name).png"))
+            if name == "live" {                                  // the list as it looks when it has the keyboard: the open preset's row is blue
+                func rows(_ v: NSView) -> [NSTableRowView] { (v as? NSTableRowView).map { [$0] } ?? v.subviews.flatMap(rows) }
+                for r in rows(try #require(w.contentView)) where r.isSelected { r.isEmphasized = true }
+                try await Task.sleep(for: .milliseconds(500))
+                try NSBitmapImageRep(cgImage: try #require(picture(of: w))).representation(using: .png, properties: [:])!.write(to: dir.appending(path: "live, list.png"))
+            }
             if name == "favorites" {
                 let s = NSWindow(contentRect: .init(x: 0, y: 0, width: 290, height: 190), styleMask: [.titled], backing: .buffered, defer: false)
                 s.isReleasedWhenClosed = false
