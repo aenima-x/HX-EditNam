@@ -12,6 +12,9 @@ import SwiftUI
     /// Line 6's logo, and the HX Effects'.
     private(set) lazy var logo = folder.flatMap { NSImage(contentsOf: $0.appending(path: "logo.png")) }
     private(set) lazy var unitLogo = folder.flatMap { NSImage(contentsOf: $0.appending(path: "hx-effects.png")) }
+    /// Line 6's picture of the unit with its screens blank and its rings unlit, and the rings' light (Tools/make_unit_picture.swift).
+    private(set) lazy var unitPhoto = folder.flatMap { NSImage(contentsOf: $0.appending(path: "unit.png")) }
+    private(set) lazy var unitRings = folder.flatMap { NSImage(contentsOf: $0.appending(path: "unit-rings.png")) }
     /// TONE3000's, as on its page.
     private(set) lazy var toneLogo = folder.flatMap { NSImage(contentsOf: $0.appending(path: "tone3000.svg")) }
 

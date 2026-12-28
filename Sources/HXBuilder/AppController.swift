@@ -12,8 +12,9 @@ import UniformTypeIdentifiers
     /// The sidebar's row that is open in the editor.
     private(set) var openRow: Int?
     private(set) var file: URL?
-    /// Asks before changes are lost; true to go on. The tests answer for themselves.
-    @ObservationIgnored var confirm: (AppController) -> Bool = { $0.askToSave() }
+    enum Leaving { case save, discard, stay }
+    /// Asks before changes are lost. The tests answer for themselves.
+    @ObservationIgnored var confirm: (AppController) -> Leaving = { $0.askToSave() }
     /// The sheet for sending the preset to the unit.
     var showsSending = false
     /// The sheet that asks which firmware the unit runs.
@@ -93,45 +94,75 @@ import UniformTypeIdentifiers
     func open(row: Int) {
         // live, the unit goes to it too, and the editor follows
         if live.isOn, unit.source == .unit {
-            if row == live.slot { if row != openRow, canLeave() { live.readAgain() }; return }
-            if unit.presets.first(where: { $0.id == row })?.bytes != nil, canLeave() { live.load(row) }
+            if row == live.slot { if row != openRow { leave { self.live.readAgain() } }; return }
+            if unit.presets.first(where: { $0.id == row })?.bytes != nil { leave { self.live.load(row) } }
             return
         }
-        guard row != openRow, let p = unit.presets.first(where: { $0.id == row }), let bytes = p.bytes, canLeave() else { return }
-        attempt {
-            try editor.open(bytes, name: p.entry.name, slot: p.id)
-            openRow = row; file = nil
+        guard row != openRow, let p = unit.presets.first(where: { $0.id == row }), let bytes = p.bytes else { return }
+        leave {
+            self.attempt {
+                try self.editor.open(bytes, name: p.entry.name, slot: p.id)
+                self.openRow = row; self.file = nil
+            }
         }
     }
     func new() {
-        guard canLeave() else { return }
-        editor.new()
-        openRow = nil; file = nil
+        leave {
+            self.editor.new()
+            self.openRow = nil; self.file = nil
+        }
     }
     func openFile() {
         guard let url = pick("Open a preset saved by this app or the web preset builder, or an .hlx from HX Edit.", [.json, .helix]) else { return }
         open(file: url)
     }
     func open(file url: URL) {
-        guard canLeave() else { return }
-        attempt {
-            let isHelix = url.pathExtension.lowercased() == "hlx"
-            try editor.open(file: Data(contentsOf: url), isHelix: isHelix)
-            openRow = nil; file = isHelix ? nil : url           // saving makes a file of the app's own
+        leave {
+            self.attempt {
+                let isHelix = url.pathExtension.lowercased() == "hlx"
+                try self.editor.open(file: Data(contentsOf: url), isHelix: isHelix)
+                self.openRow = nil; self.file = isHelix ? nil : url     // saving makes a file of the app's own
+            }
         }
     }
-    @discardableResult func save(as new: Bool = false) -> Bool {
-        guard let url = new ? nil : file ?? nil else {
-            guard let url = place("\(editor.preset.name).json", "Save Preset") else { return false }
-            return write(url)
+    /// Where Save puts the preset: the file it came from, or the unit. On the Mac only while there is no unit.
+    enum Destination: Equatable { case file(URL), slot(Int), anySlot, newFile }
+    var destination: Destination {
+        if let file { return .file(file) }
+        guard unit.isConnected, unit.source == .unit else { return .newFile }
+        if live.state == .on, let s = live.slot, live.isInStep || editor.preset.unitSlot == s { return .slot(s) }
+        return .anySlot
+    }
+    var saveTitle: String {
+        switch destination {
+        case .slot(let s): "Save in \(PresetEntry.slot(s))"
+        case .anySlot: "Save on the Unit…"
+        case .file: "Save"
+        case .newFile: "Save to File…"
         }
+    }
+    /// True once the changes are kept. `asks`: before a slot is stored and loaded again.
+    @discardableResult func save(asks: Bool = true) async -> Bool {
+        switch destination {
+        case .file(let url): return write(url)
+        case .newFile: return saveToFile()
+        case .slot, .anySlot: break
+        }
+        guard !unit.isBusy, live.state != .starting else { editor.say("The unit is busy. Try again in a moment."); return false }
+        guard case .slot(let slot) = destination else { askWhereToSend(); return false }
+        guard editor.hasChanges || !live.isInStep else { editor.say("\(PresetEntry.slot(slot)) already has it."); return true }
+        if live.isInStep { await saveLive() } else { await apply(asks: asks) }
+        return !editor.hasChanges
+    }
+    @discardableResult func saveToFile() -> Bool {
+        guard let url = place("\(editor.preset.name).json", "Save Preset on the Mac") else { return false }
         return write(url)
     }
+    /// Of a preset from the unit it's only a copy: its changes still have to be saved there.
     func write(_ url: URL) -> Bool {
         attempt {
             try editor.fileData().write(to: url, options: .atomic)
-            editor.markSaved()
-            file = url
+            if openRow == nil || unit.source != .unit { editor.markSaved(); file = url } else { editor.say("A copy is in \(url.lastPathComponent), on the Mac.") }
         }
     }
 
@@ -169,7 +200,7 @@ import UniformTypeIdentifiers
         let preset = editor.preset
         let sent = try await unit.send(Sending(preset, editor.lib, to: slot, replacing: there.bytes, loads: loads), keepCopy: Self.copy(there.entry, in: folder))
         editor.markSent(preset, as: sent.bytes, in: slot)
-        openRow = slot
+        openRow = slot; file = nil
         let at = PresetEntry.slot(slot)
         editor.say(sent.loadProblem.map { "Stored in \(at), but it isn't playing: \($0)" } ?? (sent.loaded ? "Stored in \(at), and playing." : "Stored in \(at)."))
     }
@@ -180,6 +211,40 @@ import UniformTypeIdentifiers
             let name = "\(time) \(entry.slot) \(entry.name).json".replacing(/[\/:]/, with: "-")
             try Backup([.init(entry, bytes)], why: "replaced by another preset").fileData().write(to: folder.appending(path: name), options: .withoutOverwriting)
         }
+    }
+
+    // MARK: Copying from slot to slot
+
+    /// A preset of the unit, as its slot holds it, to paste in another.
+    struct Copied: Equatable { let name: String, bytes: [UInt8], serial: String? }
+    private(set) var copied: Copied?
+    /// Asks before a preset is replaced: title and explanation. The tests answer for themselves.
+    @ObservationIgnored var confirmReplacing: (String, String) -> Bool = { title, text in
+        let a = NSAlert()
+        a.messageText = title; a.informativeText = text
+        a.addButton(withTitle: "Replace"); a.addButton(withTitle: "Cancel")
+        return a.runModal() == .alertFirstButtonReturn
+    }
+    func copy(row: Int) {
+        guard unit.source == .unit, let p = unit.presets.first(where: { $0.id == row }), let bytes = p.bytes else { return }
+        copied = Copied(name: p.entry.name, bytes: bytes, serial: unit.serial)
+        editor.say(row == openRow && editor.hasChanges ? "Copied “\(p.entry.name)” as \(p.entry.slot) holds it, without the changes that aren't saved." : "Copied “\(p.entry.name)”.")
+    }
+    /// Only on the unit it came from: another may run another firmware.
+    var canPaste: Bool { canSend && copied != nil && copied?.serial == unit.serial }
+    func paste(row: Int) async {
+        guard canPaste, let c = copied, let there = unit.presets.first(where: { $0.id == row }), let folder = replacedFolder, knowsFirmware(), let f = unitFirmware else { return }
+        let at = there.entry.slot, isPlaying = row == (live.slot ?? unit.loaded)
+        if there.bytes != nil {
+            let lost = row == openRow && editor.hasChanges ? " The changes in the editor that aren't saved are lost." : ""
+            guard confirmReplacing("Replace “\(there.entry.name)” in \(at) with “\(c.name)”?", "A copy is kept of what \(at) holds now.\(lost)") else { return }
+        }
+        do {
+            let lib = editor.library(f), preset = try Preset.read(PresetBlob(c.bytes), name: c.name, lib).preset
+            let sent = try await unit.send(Sending(preset, lib, to: row, replacing: there.bytes, loads: isPlaying), keepCopy: Self.copy(there.entry, in: folder))
+            if live.isOn { if isPlaying { live.readAgain() } } else if openRow == row { openRow = nil }
+            editor.say("Pasted “\(c.name)” in \(at)." + (sent.loadProblem.map { " It isn't playing: \($0)" } ?? ""))
+        } catch { editor.say(error.localizedDescription) }
     }
 
     // MARK: Live
@@ -197,14 +262,17 @@ import UniformTypeIdentifiers
     var canGoLive: Bool { live.isOn || canSend }
     func toggleLive() async {
         if live.isOn { staysLive = false; return await live.stop() }
-        guard knowsFirmware(), canLeave() else { return }
-        staysLive = true
-        if let f = unitFirmware { editor.firmware = f }
-        live.start()
+        guard knowsFirmware() else { return }
+        leave {
+            self.staysLive = true
+            if let f = self.unitFirmware { self.editor.firmware = f }
+            self.live.start()
+        }
     }
     /// Stores the editor's preset in the slot the unit plays, and loads it again.
-    func apply() async {
-        guard let slot = live.slot, confirmApply(slot) else { return }
+    func apply(asks: Bool = true) async {
+        if let firmwareProblem { return editor.say(firmwareProblem) }
+        guard let slot = live.slot, !asks || confirmApplying(slot) else { return }
         do { try await send(to: slot, loads: true) } catch { editor.say(error.localizedDescription) }
     }
     /// Stores what the unit plays, live changes included.
@@ -218,15 +286,17 @@ import UniformTypeIdentifiers
         } catch { editor.say(error.localizedDescription) }
     }
     private static let applies = "appliesWithoutAsking"
-    private func confirmApply(_ slot: Int) -> Bool {
-        if UserDefaults.standard.bool(forKey: Self.applies) { return true }
+    /// The tests answer for themselves.
+    @ObservationIgnored var confirmApplying: @MainActor (Int) -> Bool = AppController.confirmApply
+    private static func confirmApply(_ slot: Int) -> Bool {
+        if UserDefaults.standard.bool(forKey: applies) { return true }
         let a = NSAlert(), at = PresetEntry.slot(slot)
         a.messageText = "Store this preset in \(at) and load it again?"
         a.informativeText = "It replaces what \(at) holds, of which a copy is kept, and the sound stops for a moment."
         a.showsSuppressionButton = true
         a.addButton(withTitle: "Apply"); a.addButton(withTitle: "Cancel")
         guard a.runModal() == .alertFirstButtonReturn else { return false }
-        if a.suppressionButton?.state == .on { UserDefaults.standard.set(true, forKey: Self.applies) }
+        if a.suppressionButton?.state == .on { UserDefaults.standard.set(true, forKey: applies) }
         return true
     }
     func showReplaced() {
@@ -267,16 +337,25 @@ import UniformTypeIdentifiers
 
     // MARK: Leaving
 
-    private func canLeave() -> Bool { !editor.hasChanges || confirm(self) }
-    private func askToSave() -> Bool {
+    /// Goes on to something else, once what isn't saved is, or may be lost.
+    private func leave(_ go: @escaping @MainActor () -> Void) {
+        guard editor.hasChanges else { return go() }
+        switch confirm(self) {
+        case .discard: go()
+        case .stay: break
+        case .save: Task { if await save(asks: false) { go() } }
+        }
+    }
+    private func askToSave() -> Leaving {
         let a = NSAlert()
         a.messageText = "Save the changes to “\(editor.preset.name)”?"
         a.informativeText = "They'll be lost if you open another preset without saving them."
-        for b in ["Save…", "Don't Save", "Cancel"] { a.addButton(withTitle: b) }
+        if case .slot = destination { a.informativeText += " A copy is kept of what the slot holds now." }
+        for b in [saveTitle, "Don't Save", "Cancel"] { a.addButton(withTitle: b) }
         switch a.runModal() {
-        case .alertFirstButtonReturn: return save()
-        case .alertSecondButtonReturn: return true
-        default: return false
+        case .alertFirstButtonReturn: return .save
+        case .alertSecondButtonReturn: return .discard
+        default: return .stay
         }
     }
 

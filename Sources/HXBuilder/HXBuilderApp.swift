@@ -55,8 +55,8 @@ struct MenuCommands: Commands {
             Button("Open…") { app.openFile() }.keyboardShortcut("o")
         }
         CommandGroup(replacing: .saveItem) {
-            Button("Save") { app.save() }.keyboardShortcut("s")
-            Button("Save As…") { app.save(as: true) }.keyboardShortcut("s", modifiers: [.command, .shift])
+            Button(app.saveTitle) { Task { await app.save() } }.keyboardShortcut("s")
+            Button("Save a File on the Mac…") { app.saveToFile() }.keyboardShortcut("s", modifiers: [.command, .shift])
             Divider()
             Button("Export for HX Edit…") { app.exportHelix() }.disabled(editor.preset.blocks.isEmpty)
         }
@@ -86,9 +86,7 @@ struct MenuCommands: Commands {
         CommandMenu("Unit") {
             Button("Send to Unit…") { app.askWhereToSend() }.keyboardShortcut("u").disabled(!app.canSend)
             Divider()
-            Toggle("Live Editing", isOn: Binding { app.live.isOn } set: { _ in Task { await app.toggleLive() } }).keyboardShortcut("l").disabled(!app.canGoLive)
             Button("Apply to the Slot") { Task { await app.apply() } }.keyboardShortcut(.return).disabled(!app.live.isOn || app.live.isInStep || unit.isBusy)
-            Button("Save in the Slot") { Task { await app.saveLive() } }.disabled(!app.live.isInStep || unit.isBusy)
             Divider()
             Button("Read Presets") { Task { await app.readUnit() } }.keyboardShortcut("r").disabled(!unit.isConnected || unit.isBusy)
             Button("Back Up Presets…") { Task { await app.backUp() } }.disabled(!unit.isConnected || unit.isBusy)

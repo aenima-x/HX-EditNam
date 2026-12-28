@@ -21,6 +21,12 @@ struct PresetSidebar: View {
                         if unit.loaded == p.id { Image(systemName: "speaker.wave.2.fill").font(.caption).foregroundStyle(.tint).help("Loaded on the unit") }
                     }
                     .opacity(p.bytes == nil ? 0.45 : 1)
+                    .contentShape(.rect)
+                    .contextMenu {
+                        Button("Copy “\(p.entry.name)”") { app.copy(row: p.id) }.disabled(p.bytes == nil || unit.source != .unit)
+                        Button(app.copied.map { "Paste “\($0.name)” in \(p.entry.slot)" } ?? "Paste") { Task { await app.paste(row: p.id) } }
+                            .disabled(!app.canPaste || app.copied?.bytes == p.bytes)
+                    }
                     .selectionDisabled(p.bytes == nil)
                     .tag(p.id)
                 }

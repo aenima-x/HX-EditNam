@@ -94,13 +94,19 @@ block it came from, changes nothing else. A knob that picks an IR slot keeps the
 They are in `~/Library/Application Support/HX Preset Builder/Favorites.json`. The unit has favorites of its own, which HX Edit
 shows: the app doesn't read or change those.
 
+A right click on a preset in the sidebar copies it, and on another slot pastes it there, in the same order. It's what the slot holds, byte
+for byte, and only from the unit that is plugged in: a backup doesn't say which firmware it was made for.
+
 ## Live editing
 
 As in HX Edit, it's always on: once the unit is read and its firmware is known, the editor opens the preset the unit plays, and
-one session stays open (the page's `live.js`). Picking a preset in the sidebar loads it on the unit. Unit > Live Editing (⌘L) turns
+one session stays open (the page's `live.js`). Picking a preset in the sidebar loads it on the unit. The bolt in the toolbar turns
 it off until the next launch. Changes that weren't saved, or a file, stay in the editor when it goes on, and nothing of them goes over
 until Apply. Knobs and on/off go over as they change (`LiveLink`); what is changed on the unit shows within a second. Anything
 else waits for Apply, which stores the preset in its slot and loads it again. Nothing is stored until Apply or Save.
+
+Save (⌘S) stores the preset in the slot the unit plays, or asks for a slot when it isn't that one's. It writes a file on the Mac only for a
+preset opened from one, or with no unit; ⇧⌘S always does. The question before changes are lost saves in the same place.
 
 - `Preset.differences` (`LiveChanges`) says what can go over live. An IR block's slot and NAM's Model wait for Apply, unlike
   on the page: the first goes with the IR's MD5 in the preset, the second loads a capture.
@@ -119,6 +125,8 @@ The Footswitches tab (⇧⌘K): what each switch does (blocks on and off, knobs 
 whether it's latching or momentary. A block's on/off can be on one switch, a knob on one controller, and a switch takes 8 of
 them (HX Edit's guide).
 
+- The tab shows Line 6's picture of the unit, when the app is built with it (`Tools/make_unit_picture.swift`): blank screens, and the
+  rings' light in a file of its own, to colour. A switch looks dim when all the blocks on it are off.
 - A knob on a switch is always at one of its two values: so were all 11 in a unit's presets. A new one goes from the value it
   has to the farther end, and turning the knob changes the value it is at.
 - A colour is stored as its place in HX Edit's list (`HelixControls.json`, `footswitchLED`). The unit's presets have 2-9, and

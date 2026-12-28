@@ -12,7 +12,9 @@ struct SwitchesView: View {
         VStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 12) {
                 Text("Footswitches").font(.title3.weight(.semibold))
-                HStack(spacing: 8) { ForEach(1...6, id: \.self) { tile($0, p) } }
+                if let photo = Artwork.shared.unitPhoto, let rings = Artwork.shared.unitRings { unit(photo, rings, p).frame(maxWidth: .infinity) } else {
+                    HStack(spacing: 8) { ForEach(1...6, id: \.self) { tile($0, p) } }
+                }
                 Text("One switch can do several things at once: turn blocks on and off, and move knobs between two values. Up to \(Preset.switchLimit) on each.")
                     .font(.caption).foregroundStyle(.secondary)
             }
@@ -21,9 +23,55 @@ struct SwitchesView: View {
         }
     }
 
-    private func tile(_ f: Int, _ p: Preset) -> some View {
-        let uses = p.uses(ofSwitch: f, editor.lib), command = p.command(on: f + 5), on = f == selected, isUsed = command != nil || !uses.isEmpty
+    /// The unit's picture, with what the preset has on each switch: its screen and its ring.
+    private func unit(_ photo: NSImage, _ rings: NSImage, _ p: Preset) -> some View {
+        let s = 540 / photo.size.width, size = CGSize(width: photo.size.width * s, height: photo.size.height * s)
+        return ZStack {
+            Image(nsImage: photo).resizable().interpolation(.high)
+            ForEach(1...6, id: \.self) { f in
+                let (what, uses, isUsed) = look(f, p), at = Self.places[f - 1], on = f == selected
+                let screen = CGRect(x: at.screen.x * s, y: at.screen.y * s, width: 148.5 * s, height: 38 * s), ring = CGPoint(x: at.ring.x * s, y: at.ring.y * s)
+                let isLit = isUsed && p.switches[f - 1].colour != 11, isOn = isOn(uses, p)
+                if isLit {
+                    color(f, uses, p).mask { Image(nsImage: rings).resizable().interpolation(.high) }
+                        .clipShape(Path(ellipseIn: CGRect(x: ring.x, y: ring.y, width: 0, height: 0).insetBy(dx: -32 * s, dy: -32 * s)))
+                        .opacity(isOn ? 1 : 0.4).shadow(color: color(f, uses, p).opacity(isOn ? 0.7 : 0), radius: 7)
+                }
+                if isUsed {
+                    Text(what).font(.system(size: 19 * s, weight: .semibold)).fontWidth(.condensed).minimumScaleFactor(0.6).lineLimit(1)
+                        .foregroundStyle(Color(red: 0.84, green: 0.93, blue: 1).opacity(isOn ? 1 : 0.5))
+                        .frame(width: screen.width - 10 * s).position(x: screen.midX, y: screen.midY)
+                }
+                Text("FS\(f)").font(.system(size: 13 * s, weight: .medium)).foregroundStyle(.white.opacity(0.55)).position(x: ring.x - 52 * s, y: ring.y)
+                Button { selected = f } label: {
+                    RoundedRectangle(cornerRadius: 8).fill(.white.opacity(on ? 0.07 : 0.001))
+                        .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(on ? AnyShapeStyle(.tint) : AnyShapeStyle(.clear), lineWidth: 2) }
+                }
+                .buttonStyle(.plain).frame(width: screen.width + 18 * s, height: ring.y + 40 * s - screen.minY).position(x: screen.midX, y: (screen.minY - 8 * s + ring.y + 32 * s) / 2)
+                .help("Footswitch \(f)").accessibilityLabel("Footswitch \(f): \(what)").accessibilityAddTraits(on ? .isSelected : [])
+            }
+        }
+        .frame(width: size.width, height: size.height)
+    }
+    /// Where the picture has each switch's screen (its corner) and ring (its middle).
+    private static let places: [(screen: CGPoint, ring: CGPoint)] = [
+        (.init(x: 53.5, y: 151.5), .init(x: 128, y: 255)), (.init(x: 241, y: 151.5), .init(x: 315, y: 254)), (.init(x: 428.5, y: 151.5), .init(x: 501, y: 254)),
+        (.init(x: 56, y: 353.5), .init(x: 131.5, y: 454.5)), (.init(x: 241.5, y: 353.5), .init(x: 315.5, y: 453.5)), (.init(x: 428.5, y: 353.5), .init(x: 501, y: 453)),
+    ]
+    /// Dim on the unit when every block it turns on is off in the snapshot.
+    private func isOn(_ uses: [SwitchUse], _ p: Preset) -> Bool {
+        let blocks = uses.filter { $0.knob == nil }.compactMap { p[$0.place] }
+        return blocks.isEmpty || blocks.contains { $0.states[p.snapshot] }
+    }
+    private func look(_ f: Int, _ p: Preset) -> (what: String, uses: [SwitchUse], isUsed: Bool) {
+        let uses = p.uses(ofSwitch: f, editor.lib), command = p.command(on: f + 5)
         let what = p.switches[f - 1].label ?? command.map { $0.kind?.name ?? "Command" } ?? (uses.count > 1 ? "Multiple (\(uses.count))" : uses.first.map { name($0, p) } ?? "—")
+        return (what, uses, command != nil || !uses.isEmpty)
+    }
+
+    /// Without the picture.
+    private func tile(_ f: Int, _ p: Preset) -> some View {
+        let (what, uses, isUsed) = look(f, p), on = f == selected
         return Button { selected = f } label: {
             VStack(spacing: 4) {
                 HStack(spacing: 5) {

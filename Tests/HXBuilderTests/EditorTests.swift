@@ -111,13 +111,13 @@ private func place(_ path: Int, _ slot: Int) -> Preset.Place { .init(path: path,
     @Test func askingBeforeChangesAreLost() throws {
         let e = newEditor(), a = AppController(editor: e, unit: UnitLibrary())
         var asked = 0
-        a.confirm = { _ in asked += 1; return false }
+        a.confirm = { _ in asked += 1; return .stay }
         a.new()
         #expect(asked == 0)
         e.put(some(e, .eq), at: place(0, 0))
         a.new()
         #expect(asked == 1 && e.preset.blocks.count == 1)
-        a.confirm = { _ in true }
+        a.confirm = { _ in .discard }
         a.new()
         #expect(e.preset.blocks.isEmpty)
     }
@@ -249,6 +249,9 @@ private func place(_ path: Int, _ slot: Int) -> Preset.Place { .init(path: path,
     let folder = URL.temporaryDirectory.appending(path: "hx-\(UUID())")
     let a = AppController(editor: newEditor(), unit: UnitLibrary(unit: HXUnit { u }), replacedFolder: folder)
     a.staysLive = isLive
+    a.confirmApplying = { _ in true }                           // a real dialog would wait forever
+    a.confirmReplacing = { _, _ in true }
+    a.confirm = { _ in .discard }
     await a.unit.read()
     a.unitRuns(.amps); a.showsFirmware = false
     return (a, u, folder)
@@ -449,8 +452,7 @@ private func place(_ path: Int, _ slot: Int) -> Preset.Place { .init(path: path,
     @Test func theRestIsApplied() async throws {
         let (a, u, folder) = try await live(), e = a.editor, old = u.presets[2]!.blob
         defer { try? FileManager.default.removeItem(at: folder) }
-        UserDefaults.standard.set(true, forKey: "appliesWithoutAsking")
-        defer { UserDefaults.standard.removeObject(forKey: "appliesWithoutAsking") }
+        a.confirmApplying = { _ in true }
         e.put(e.lib.models.first { $0.group == .reverb && $0.hasMono }!, at: place(0, 4))
         #expect(a.live.waiting == "the blocks" && !a.live.isInStep)
         let (k, i) = knob(a)
@@ -523,12 +525,82 @@ private func place(_ path: Int, _ slot: Int) -> Preset.Place { .init(path: path,
         return url
     }
 
+    @Test func copiesFromSlotToSlot() async throws {
+        let (a, u, folder) = try await start(isLive: true), e = a.editor
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try await wait("live") { a.live.isInStep }
+        let first = u.presets[0]!.blob, other = u.presets[2]!.blob, kept = { (try? FileManager.default.contentsOfDirectory(atPath: folder.path).count) ?? 0 }
+        var asked: [String] = [], says = false
+        a.confirmReplacing = { t, _ in asked.append(t); return says }
+        #expect(!a.canPaste)
+        a.copy(row: 5)                                          // an empty slot
+        #expect(a.copied == nil)
+        a.copy(row: 0)
+        #expect(a.canPaste)
+        // to an empty slot: nothing to ask, and what plays goes on
+        await a.paste(row: 5)
+        #expect(u.presets[5]?.blob == first && u.presets[5]?.name == "Preset 0" && a.unit.presets[5].bytes == first && asked == [] && kept() == 0)
+        try await wait("live again") { a.live.isInStep }
+        #expect(u.loaded == 2 && e.preset.name == "Preset 2" && !u.requests.contains(20))
+        // over the one that plays, only after a yes
+        await a.paste(row: 2)
+        #expect(asked == ["Replace “Preset 2” in 1C with “Preset 0”?"] && u.presets[2]!.blob == other)
+        says = true
+        e.toggle(delay)
+        await a.paste(row: 2)
+        #expect(u.presets[2]!.blob == first && kept() == 1)
+        try await wait("the new one") { a.live.isInStep && e.preset.name == "Preset 0" && a.live.slot == 2 && a.openRow == 2 && !e.hasChanges }
+        // what the slot holds changed behind the app's back
+        a.copy(row: 0)
+        u.presets[5]!.blob = other
+        await a.paste(row: 5)
+        #expect(u.presets[5]!.blob == other && u.presets[0]!.blob == first)
+        await a.live.stop()
+        #expect(u.problems == [])
+    }
+
+    @Test func saveStoresOnTheUnit() async throws {
+        let (a, u, folder) = try await start(isLive: true), e = a.editor
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try await wait("live") { a.live.isInStep }
+        let stores = { u.requests.filter { $0 == 71 }.count }
+        #expect(a.destination == .slot(2) && a.saveTitle == "Save in 1C")
+        #expect(await a.save() && stores() == 0)                // nothing new to store
+        let (k, i) = knob(a), was = value(u, i), new = was > 0.5 ? 0.125 : 0.875
+        func stored(_ s: Int) throws -> Double { try PresetBlob(u.presets[s]!.blob).body()[0]![22]![3]![20]![11]![4]![i]!.number! }
+        e.set(.number(new), of: k, at: delay)
+        // a copy on the Mac isn't saving it
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        #expect(a.write(folder.appending(path: "copy.json")) && e.hasChanges && a.file == nil && a.destination == .slot(2))
+        try await wait("the unit has it") { value(u, i) == new }
+        #expect(await a.save())
+        #expect(try stored(2) == new && !e.hasChanges && a.file == nil && stores() == 1)
+        // going to another preset saves this one first
+        try await wait("live again") { a.live.isInStep }
+        e.set(.number(was), of: k, at: delay)
+        a.confirm = { _ in .save }
+        a.open(row: 0)
+        try await wait("1A") { a.live.isInStep && a.live.slot == 0 && e.preset.name == "Preset 0" }
+        #expect(try stored(2) == was && !e.hasChanges)
+        // what isn't the slot's asks for one; a file goes back to its file
+        a.new()
+        e.put(e.lib.models.first { $0.group == .eq && $0.hasMono }!, at: place(0, 0))
+        #expect(a.destination == .anySlot)
+        #expect(await !a.save() && a.showsSending)
+        a.confirm = { _ in .discard }
+        let url = try file(of: a, in: folder)
+        a.open(file: url)
+        #expect(a.destination == .file(url))
+        await a.live.stop()
+        #expect(u.problems == [])
+        #expect(AppController(editor: newEditor(), unit: UnitLibrary()).destination == .newFile)
+    }
+
     /// What was in the editor before the unit came isn't lost, and doesn't go over by itself.
     @Test(arguments: [false, true]) func keepsWhatTheEditorHad(isFile: Bool) async throws {
         let (a, u, folder) = try await start(), e = a.editor
         defer { try? FileManager.default.removeItem(at: folder) }
-        UserDefaults.standard.set(true, forKey: "appliesWithoutAsking")
-        defer { UserDefaults.standard.removeObject(forKey: "appliesWithoutAsking") }
+        a.confirmApplying = { _ in true }
         a.open(row: 2)
         let (k, i) = knob(a), was = value(u, i)
         if isFile { a.open(file: try file(of: a, in: folder)) } else { e.set(.number(was > 0.5 ? 0.125 : 0.875), of: k, at: delay) }
@@ -568,6 +640,7 @@ private func place(_ path: Int, _ slot: Int) -> Preset.Place { .init(path: path,
         let (k, _) = knob(a)
         e.set(.number(0.375), of: k, at: delay)
         #expect(a.live.isApart && a.firmwareProblem != nil)
+        a.confirmApplying = { _ in Issue.record("asked about a preset that can't go"); return true }
         await a.apply()
         #expect(!u.requests.contains(where: writes.contains))
         a.live.readAgain()
@@ -579,8 +652,7 @@ private func place(_ path: Int, _ slot: Int) -> Preset.Place { .init(path: path,
     @Test func showsWhatHasToMove() async throws {
         let (a, u, folder) = try await start(isLive: true), e = a.editor
         defer { try? FileManager.default.removeItem(at: folder) }
-        UserDefaults.standard.set(true, forKey: "appliesWithoutAsking")
-        defer { UserDefaults.standard.removeObject(forKey: "appliesWithoutAsking") }
+        a.confirmApplying = { _ in true }
         try await wait("live") { a.live.isInStep }
         var p = Preset(firmware: .amps)
         for (path, g) in [(0, ModelGroup.delay), (1, .eq)] { p[place(path, 2)] = .init(e.lib.models.first { $0.group == g && $0.hasMono }!) }
@@ -820,8 +892,7 @@ extension Windows { @MainActor @Suite(.serialized) struct MouseTests {
         let before = a.unit.presets, home = try #require(a.unit.loaded)
         try #require(before[slot].entry.name == "MAC APP TEST" && home != slot)
         a.unitRuns(.amps)                                       // what the unit these are for runs
-        UserDefaults.standard.set(true, forKey: "appliesWithoutAsking")
-        defer { UserDefaults.standard.removeObject(forKey: "appliesWithoutAsking") }
+        a.confirmApplying = { _ in true }
 
         await a.toggleLive()
         try await wait("opened \(PresetEntry.slot(home))") { a.live.isInStep }
@@ -922,6 +993,13 @@ extension Windows { @MainActor @Suite(.serialized) struct Pictures {
                     $0.switches[0] = SwitchLook(label: "Solo", colour: 6)
                     $0[place(0, 1)]!.footswitch = 4
                 }
+                for (i, g) in [(5, ModelGroup.reverb), (6, .modulation), (7, .eq)] { e.put(e.lib.models.first { $0.group == g && $0.hasMono }!, at: place(0, i)) }
+                e.edit("") {
+                    $0[place(0, 5)]!.footswitch = 2; $0[place(0, 6)]!.footswitch = 3; $0[place(0, 7)]!.footswitch = 6
+                    $0.switches[1] = SwitchLook(label: "Sixteen Letters!", colour: 9)
+                    $0.switches[5] = SwitchLook(label: "No Light", colour: 11)
+                }
+                e.toggle(place(0, 6))
             }),
             ("favorites", true, { a in
                 a.editor.new()
