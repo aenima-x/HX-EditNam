@@ -69,10 +69,18 @@ import Testing
         try Data("{}".utf8).write(to: bad)
         await l.look()
         #expect(l.isNAM(1) == false && l.isNAM(2) == nil && l.entry(1)?.name == "Cab é")
+        // before the unit is read, all there is is numbers
+        #expect(IRLibrary(unit: UnitLibrary(unit: HXUnit { u }), folder: nil, library: { a.editor.lib }).choices(nam: true, in: 1...21, now: 1) == nil)
         // each to its first empty slot, and what can't go is told
         await l.add([nam, bad, cab])
         #expect(u.irs[2]?.name == "My Amp" && u.irs[22]?.name == "Cab" && l.isProblem && l.status.contains("Old.nam") && l.status.contains("Model 2"), "\(l.status)")
         #expect(l.isNAM(2) == true && l.isNAM(22) == false && a.unit.irs?[2] == "My Amp")
+        // a NAM block picks from the captures, an IR block from the IRs; what a block has now stays, whatever it is
+        #expect(l.choices(nam: true, in: 1...21, now: 2) == [.init(id: 2, title: "2  My Amp")])
+        #expect(l.choices(nam: true, in: 1...21, now: 1)?.map(\.title) == ["1  Cab é (an IR)", "2  My Amp"])
+        #expect(l.choices(nam: true, in: 1...21, now: 9)?.map(\.title) == ["2  My Amp", "9  (empty)"])
+        #expect(l.choices(nam: false, in: 1...128, now: 1)?.map(\.id) == [1, 22])
+        #expect(l.choices(nam: false, in: 1...128, now: 2)?.map(\.title) == ["1  Cab é", "2  My Amp (a NAM capture)", "22  Cab"])
         // the same one isn't sent again
         let writes = u.irWrites.count
         await l.add([nam])

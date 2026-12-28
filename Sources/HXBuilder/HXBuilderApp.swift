@@ -26,6 +26,8 @@ import SwiftUI
 @MainActor final class AppDelegate: NSObject, NSApplicationDelegate {
     let app = try? AppController.standard()
 
+    /// Always dark, whatever the Mac is set to: before the first window shows.
+    func applicationWillFinishLaunching(_: Notification) { NSApp.appearance = NSAppearance(named: .darkAqua) }
     func applicationDidFinishLaunching(_: Notification) {
         NSApp.setActivationPolicy(.regular)                     // when run without its bundle
         NSWindow.allowsAutomaticWindowTabbing = false

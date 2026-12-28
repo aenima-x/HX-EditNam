@@ -510,6 +510,35 @@ func place(_ path: Int, _ slot: Int) -> Preset.Place { .init(path: path, slot: s
         await a.live.stop()
     }
 
+    /// Something that has to be applied doesn't cut off the rest: not after a pause, nor when a knob or a block is changed on the unit.
+    @Test func goesOnWithSomethingToApply() async throws {
+        let (a, u, _) = try await live(), e = a.editor, (k, i) = knob(a), other = place(0, 4)
+        e.put(e.lib.models.first { $0.group == .reverb && $0.hasMono }!, at: other)
+        #expect(a.live.waiting == "the blocks")
+        try await a.unit.readLevels()                           // a pause, and an edit during the next one
+        try await Task.sleep(for: .milliseconds(2500))
+        #expect(!a.live.isApart && a.live.waiting == "the blocks")
+        async let pause: () = a.unit.readLevels()
+        try await wait("paused") { a.unit.isBusy }
+        e.set(.number(0.25), of: k, at: delay)
+        try await pause
+        try await wait("the knob") { value(u, i) == 0.25 }
+        e.toggle(delay)
+        try await wait("off") { u.requests.contains(41) }
+        #expect(!a.live.isApart)
+        // on the unit
+        try await Task.sleep(for: .seconds(2))
+        u.change([0, 22, 3, 20, 10], to: .bool(true))
+        u.change([0, 22, 3, 20, 11, 4, i], to: .float(0.75))
+        u.announce(49, .dict([98: .int(3), 59: .bool(true)]))
+        try await wait("shown") { e.preset[delay]!.states[0] && e.preset[delay]!.value(k).double == 0.75 }
+        #expect(!a.live.isApart && a.live.waiting == "the blocks" && e.preset[other] != nil && e.preset.blocks.count == 2)
+        e.toggle(delay)
+        try await wait("off again") { u.requests.filter { $0 == 41 }.count == 2 }
+        await a.live.stop()
+        #expect(u.problems == [] && !u.requests.contains(8))
+    }
+
     private let writes = [8, 20, 30, 41, 71, 255]
     @Test func goesOnByItself() async throws {
         let (a, u, folder) = try await start(isLive: true), e = a.editor
@@ -1105,17 +1134,18 @@ extension Windows { @MainActor @Suite(.serialized) struct Pictures {
 
     @Test(.enabled(if: env["HX_PICTURES"] != nil)) func draw() async throws {
         let dir = URL(filePath: Self.env["HX_PICTURES"]!)
-        for (name, dark, setUp) in [
-            ("dark", true, { a in if let r = a.unit.presets.first?.id { a.open(row: r) } }),
-            ("light", false, { a in a.open(row: 8); a.editor.selection = .merge }),
-            ("notice", true, { a in a.open(row: 10); a.editor.selection = .place(place(0, 8)) }),
-            ("empty", false, { a in a.new() }),
-            ("live", true, { a in a.editor.put(a.editor.lib.models.first { $0.group == .amp }!, at: place(0, 5)) }),
-            ("commands", true, { a in
+        NSApplication.shared.appearance = NSAppearance(named: .darkAqua)      // as the app does
+        for (name, setUp) in [
+            ("main", { a in if let r = a.unit.presets.first?.id { a.open(row: r) } }),
+            ("merge", { a in a.open(row: 8); a.editor.selection = .merge }),
+            ("notice", { a in a.open(row: 10); a.editor.selection = .place(place(0, 8)) }),
+            ("empty", { a in a.new() }),
+            ("live", { a in a.editor.put(a.editor.lib.models.first { $0.group == .amp }!, at: place(0, 5)) }),
+            ("commands", { a in
                 a.tab = .commands
                 a.editor.edit("") { try $0.add(CommandExample.all[0]); try $0.setCommand(CommandKind[18], on: 0) }
             }),
-            ("switches", true, { a in
+            ("switches", { a in
                 a.editor.new(); a.tab = .switches
                 let e = a.editor, delay = e.lib.models.first { $0.group == .delay && $0.hasMono }!, amp = e.lib.models.first { $0.group == .amp }!
                 e.put(delay, at: place(0, 3)); e.put(amp, at: place(0, 1))
@@ -1134,7 +1164,7 @@ extension Windows { @MainActor @Suite(.serialized) struct Pictures {
                 }
                 e.toggle(place(0, 6))
             }),
-            ("favorites", true, { a in
+            ("favorites", { a in
                 a.editor.new()
                 for (i, (g, name)) in [(ModelGroup.delay, "Slapback"), (.amp, "Clean for the verse"), (.reverb, nil)].enumerated() {
                     let m = a.editor.lib.models.first { $0.group == g && $0.hasMono }!
@@ -1142,7 +1172,7 @@ extension Windows { @MainActor @Suite(.serialized) struct Pictures {
                     try? a.favorites.add(a.editor.preset[place(0, i)]!, as: name ?? m.name, snapshot: 0, firmware: a.editor.firmware)
                 }
             }),
-        ] as [(String, Bool, (AppController) -> Void)] {
+        ] as [(String, (AppController) -> Void)] {
             var a = AppController(editor: newEditor(), unit: UnitLibrary())
             if name == "live" {
                 a = try await start().0
@@ -1154,7 +1184,6 @@ extension Windows { @MainActor @Suite(.serialized) struct Pictures {
             setUp(a)
             let w = NSWindow(contentRect: .init(x: 0, y: 0, width: 1320, height: 860), styleMask: [.titled, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
             w.isReleasedWhenClosed = false
-            w.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
             w.contentView = NSHostingView(rootView: MainView(showsFavorites: name == "favorites").environment(a).environment(a.editor).environment(a.unit))
             w.setContentSize(.init(width: 1320, height: 860))
             w.orderFrontRegardless()
@@ -1209,7 +1238,7 @@ extension Windows { @MainActor @Suite(.serialized) struct Pictures {
                 // names as long as real ones
                 t.answers["/models"]!.1 = t.answers["/models"]!.1.replacing("Clean", with: "Fender Twin Reverb Clean - SM57 KSM137").replacing("Crunch", with: "Fender Twin Reverb Crunch - SM57 KSM137")
                 await t.tones.start(); await t.tones.open(7)
-                await t.tones.audition(t.tones.captures![0]); await t.tones.audition(t.tones.captures![1])
+                await t.tones.save(t.tones.captures![0]); await t.tones.save(t.tones.captures![1])
             }
             let w = NSWindow(contentRect: .init(x: 0, y: 0, width: ToneWindow.size.width, height: ToneWindow.size.height), styleMask: [.titled], backing: .buffered, defer: false)
             w.isReleasedWhenClosed = false
@@ -1223,20 +1252,38 @@ extension Windows { @MainActor @Suite(.serialized) struct Pictures {
         let (a, u, folder) = try await start(), nam = try NAMCapture(file: madeUpCapture(seed: 1)).samples(matched: false)
         defer { try? FileManager.default.removeItem(at: folder) }
         func other(_ n: UInt8) -> [UInt8] { var s = nam; s[8191] = n; return s }
-        u.irs = [1: ("Fender Twin Reverb Clean - SM57 KSM137", nam), 2: ("Plexi Crunch", other(1)), 4: ("My Amp", other(2)), 5: ("412 Greenback SM57", Array(repeating: 1, count: 8192)), 22: ("Acoustic Body", Array(repeating: 2, count: 8192))]
+        u.irs = [1: ("Fender Twin Reverb Clean - SM57 KSM137", nam), 2: ("Plexi Crunch", other(1)), 4: ("My Amp", other(2)), 5: ("G12M Greenbk 212 O Hi-Gn All+Room Mono Celestion", Array(repeating: 1, count: 8192)), 22: ("Acoustic Body", Array(repeating: 2, count: 8192)), 23: ("Out of Reach", other(3))]
         var p = Preset(firmware: .amps), b = Preset.Block(try #require(a.editor.lib.models.first { $0.name == "NAM A2 Lite" }))
         b.values["Index"] = .number(2)
         try p.place(b, at: place(0, 0), a.editor.lib)
         for i in [0, 2] { u.presets[i] = ("Uses NAM", try p.build(on: PresetBlob(syntheticBase()), a.editor.lib).bytes) }
         await a.unit.read()
         await a.irs.look()
-        let w = NSWindow(contentRect: .init(x: 0, y: 0, width: 760, height: 680), styleMask: [.titled], backing: .buffered, defer: false)
-        w.isReleasedWhenClosed = false
-        w.contentView = NSHostingView(rootView: IRWindow().environment(a.irs).environment(a.unit))
-        w.setContentSize(.init(width: 760, height: 680))
-        w.orderFrontRegardless()
-        try await Task.sleep(for: .seconds(1.5))
-        try NSBitmapImageRep(cgImage: try #require(picture(of: w))).representation(using: .png, properties: [:])!.write(to: dir.appending(path: "irs.png"))
-        w.close()
+        for kind in IRWindow.Kind.allCases {
+            let w = NSWindow(contentRect: .init(x: 0, y: 0, width: 760, height: 860), styleMask: [.titled], backing: .buffered, defer: false)
+            w.isReleasedWhenClosed = false
+            w.contentView = NSHostingView(rootView: IRWindow(kind: kind).environment(a.irs).environment(a.unit))
+            w.setContentSize(.init(width: 760, height: 860))
+            w.orderFrontRegardless()
+            try await Task.sleep(for: .seconds(1.5))
+            try NSBitmapImageRep(cgImage: try #require(picture(of: w))).representation(using: .png, properties: [:])!.write(to: dir.appending(path: "irs \(kind.rawValue).png"))
+            w.close()
+        }
+        // the blocks that play them, with a long name
+        a.open(row: 0)
+        a.editor.put(try #require(a.editor.lib.models.first { $0.blockType == FirmwareModel.irType && $0.group == .ir }), at: place(0, 1))
+        for (at, slot, name) in [(place(0, 0), 1, "slot nam"), (place(0, 1), 5, "slot ir")] {
+            a.editor.selection = .place(at)
+            let block = try #require(a.editor.preset[at]), k = try #require(a.editor.lib[block.model]?.knobs.first { $0.picksIR })
+            a.editor.set(.number(Double(slot)), of: k, at: at)
+            let w = NSWindow(contentRect: .init(x: 0, y: 0, width: 760, height: 400), styleMask: [.titled], backing: .buffered, defer: false)
+            w.isReleasedWhenClosed = false
+            w.contentView = NSHostingView(rootView: SelectionEditor().environment(a).environment(a.editor).environment(a.unit).frame(maxHeight: .infinity, alignment: .top))
+            w.setContentSize(.init(width: 760, height: 400))
+            w.orderFrontRegardless()
+            try await Task.sleep(for: .seconds(1.5))
+            try NSBitmapImageRep(cgImage: try #require(picture(of: w))).representation(using: .png, properties: [:])!.write(to: dir.appending(path: "\(name).png"))
+            w.close()
+        }
     }
 }}

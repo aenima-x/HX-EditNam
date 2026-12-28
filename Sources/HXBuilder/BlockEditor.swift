@@ -24,6 +24,7 @@ struct SelectionEditor: View {
 private struct BlockEditor: View {
     @Environment(Editor.self) private var editor
     @Environment(UnitLibrary.self) private var unit
+    @Environment(AppController.self) private var app
     let place: Preset.Place, block: Preset.Block, model: EffectModel
 
     private var knobs: [Knob] {
@@ -38,10 +39,16 @@ private struct BlockEditor: View {
             header
             Divider()
             switches
+            ForEach(knobs.filter(\.picksIR)) { k in
+                HStack(spacing: 12) {
+                    SlotMenu(knob: k, value: block.value(k), stereo: block.stereo, slots: slots(for: k)) { editor.set($0, of: k, at: place) }
+                    if editor.preset.takesController(k, of: block, editor.lib) { ControllerButton(place: place, block: block, knob: k) }
+                }
+            }
             LazyVGrid(columns: grid, spacing: 18) {
-                ForEach(knobs) { k in
+                ForEach(knobs.filter { !$0.picksIR }) { k in
                     VStack(spacing: 5) {
-                        ParameterView(knob: k, value: block.value(k), stereo: block.stereo, color: model.group.color, irs: unit.irs,
+                        ParameterView(knob: k, value: block.value(k), stereo: block.stereo, color: model.group.color,
                                       set: { editor.set($0, of: k, at: place) }, began: editor.beginDrag, ended: { editor.endDrag("Change \(k.name)") })
                         if editor.preset.takesController(k, of: block, editor.lib) { ControllerButton(place: place, block: block, knob: k) }
                     }
@@ -49,6 +56,13 @@ private struct BlockEditor: View {
             }
         }
         .panel()
+        // tells captures from IRs; not cut short when another block is picked, as it reads the unit
+        .task(id: picksIR ? unit.irEntries : nil) { if picksIR { Task { await app.irs.look() } } }
+    }
+    private var picksIR: Bool { knobs.contains(where: \.picksIR) }
+    private func slots(for k: Knob) -> [IRLibrary.Choice]? {
+        guard k.picksIR else { return nil }
+        return app.irs.choices(nam: editor.lib.isNAMModel(k, of: block), in: Int(k.min.double)...Int(k.maximum(stereo: block.stereo).double), now: Int(block.value(k).double))
     }
 
     private var header: some View {

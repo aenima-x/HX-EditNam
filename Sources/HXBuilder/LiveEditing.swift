@@ -32,6 +32,8 @@ import Observation
     @ObservationIgnored private var task: Task<Void, Never>?
     /// What the unit plays, as far as the editor knows. Nil until it's been compared after a pause.
     @ObservationIgnored private var playing: Preset?
+    /// What it played when the pause began.
+    @ObservationIgnored private var before: Preset?
     private enum Taking: Equatable { case nothing, whatever, unlessWork, slot(Int) }
     /// What to put in the editor in place of what it has.
     @ObservationIgnored private var taking = Taking.nothing
@@ -55,7 +57,7 @@ import Observation
     /// Opens what the unit plays. `keepsWork`: what the editor has stays if it would be lost, and the two are apart.
     func start(keepsWork: Bool = false) {
         guard !isOn else { return }
-        state = .starting; problem = nil; waiting = nil; isApart = false; isRearranged = false; playing = nil
+        state = .starting; problem = nil; waiting = nil; isApart = false; isRearranged = false; playing = nil; before = nil
         taking = keepsWork ? .unlessWork : .whatever
         open()
     }
@@ -66,8 +68,9 @@ import Observation
     /// Closes the session for another one; true if there was one, to `resume`.
     func pause() async -> Bool {
         guard isOn else { return false }
-        await close()
+        before = playing ?? before                              // first: an edit while it closes is compared after the pause
         playing = nil
+        await close()
         return isOn
     }
     func resume() { if isOn, link == nil { open() } }
@@ -128,6 +131,11 @@ import Observation
         case .playing(let entry, let blob, let sends): compare(entry, blob, l, isCurrent: l.isCurrent(after: sends))
         }
     }
+    private func takeOver(from old: Preset, to new: Preset) -> Bool {
+        isFollowing = true
+        defer { isFollowing = false }
+        return editor.takeOver(from: old, to: new)
+    }
     private func compare(_ entry: PresetEntry, _ blob: PresetBlob, _ l: LiveLink, isCurrent: Bool) {
         let lib = editor.library(firmware() ?? editor.firmware)
         guard let o = try? Preset.read(running: blob, name: entry.name, lib) else {
@@ -163,21 +171,34 @@ import Observation
         // an edit on its way would come back as a change made on the unit
         guard isCurrent, l.isIdle, !editor.isDragging, .now - lastEdit >= quiet else { return }
         guard var known = playing else {                        // at the start, or after a pause
-            var p = new.preset
-            let d = editor.preset.differences(from: &p, lib), sameSlot = entry.index == slot || editor.preset.unitSlot == entry.index
+            let sameSlot = entry.index == slot || editor.preset.unitSlot == entry.index
             // what was changed during a pause goes over; what was here before the two met doesn't
             let wereTogether = state == .on && !isApart
+            // with something that has to be applied, they stay together if the unit's preset is still the one it was
+            let isKnown = wereTogether && entry.index == slot && !moved && before.map { takeOver(from: $0, to: new.preset) } == true
+            before = nil
+            var p = new.preset
+            let d = editor.preset.differences(from: &p, lib)
             if entry.index != slot { isRearranged = false }
             slot = entry.index; state = .on
             l.seen(blob, in: entry.index)
-            if !moved, editor.firmware == lib.firmware, d.isEmpty || (wereTogether && d.rest == nil && sameSlot) {
-                playing = p; waiting = nil; isApart = false; isRearranged = false
+            if !moved, editor.firmware == lib.firmware, d.isEmpty || (wereTogether && d.rest == nil && sameSlot) || isKnown {
+                playing = p; waiting = d.rest; isApart = false; isRearranged = false
                 l.send(d.live)
                 followed(entry.index)
             } else { isApart = true }
             return
         }
         if entry.index == slot, new.preset.differences(from: &known, lib).isEmpty { return l.seen(blob, in: entry.index) }
+        var p = new.preset
+        if waiting != nil, !moved, entry.index == slot, editor.preset.differences(from: &p, lib).isEmpty {      // it was applied
+            playing = p; waiting = nil; isApart = false
+            return l.seen(blob, in: entry.index)
+        }
+        if waiting != nil, !isApart, entry.index == slot, !moved, let was = playing, takeOver(from: was, to: new.preset) {
+            playing = new.preset
+            return l.seen(blob, in: entry.index)
+        }
         if waiting != nil || isApart { isApart = true; slot = entry.index; return l.seen(blob, in: entry.index) }
         take()
     }

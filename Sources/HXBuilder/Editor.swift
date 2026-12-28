@@ -182,6 +182,13 @@ import Observation
         preset.name = name
         if let p = selectedPlace, preset[p] == nil, let first = preset.places.first(where: { preset[$0] != nil }) { selection = .place(first) }
     }
+    /// What was changed on the unit, with what is only here kept; false if the two don't go together.
+    func takeOver(from old: Preset, to new: Preset) -> Bool {
+        var p = preset
+        guard p.takeOver(from: old, to: new, lib) else { return false }
+        preset = p
+        return true
+    }
     private func show(_ p: Preset, _ o: Preset.Opened? = nil) {
         replaced()
         beforeDrag = nil

@@ -89,46 +89,47 @@ import Testing
         #expect(l.key == "t3k_pub_mine" && !l.isProblem)
     }
 
-    @Test func hears() async throws {
+    @Test func saves() async throws {
         let t = try await ToneSetUp(), l = t.tones!, u = t.unit
         defer { try? FileManager.default.removeItem(at: t.folder) }
         await l.open(7)
-        let c = l.captures!
-        await l.audition(c[0])
-        #expect(l.heard?.slot == 21 && u.irs[21]?.name == "Clean" && t.asked.isEmpty && !l.isProblem)
-        #expect(u.irs[21]!.samples.count == 8192 && Array(u.irs[21]!.samples[8..<12]) == [0, 0, 0x40, 0x40])       // 3 channels: not the muted one
-        await l.audition(c[1])                                  // over its own: no question
-        #expect(u.irs[21]?.name == "Crunch" && t.asked.isEmpty)
+        let c = l.captures!, first = l.slot, irs = t.app.irs
+        l.willSave = { irs.learn($0, true) }                    // as the app does
+        // each to the first empty slot, with no question
+        #expect(u.irs[first] == nil && (1..<first).allSatisfy { u.irs[$0] != nil } && l.slot(of: c[0]) == nil)
+        await l.save(c[0])
+        #expect(u.irs[first]?.name == "Clean" && l.slot(of: c[0]) == first && t.asked.isEmpty && !l.isProblem)
+        #expect(irs.isNAM(first) == true)
+        #expect(u.irs[first]!.samples.count == 8192 && Array(u.irs[first]!.samples[8..<12]) == [0, 0, 0x40, 0x40])       // 3 channels: not the muted one
+        let next = l.slot
+        #expect(next > first)
+        await l.save(c[0])                                      // it's there already
+        #expect(u.irs[next] == nil && l.status.contains("slot \(first) already") && l.slot == next)
+        await l.save(c[1])
+        #expect(u.irs[next]?.name == "Crunch" && u.irs[first]?.name == "Clean" && t.app.unit.irs?[next] == "Crunch")
         #expect(t.bearer("/f/1") == ["Bearer old"] && t.bearer("/2") == [nil])       // the sign-in goes to TONE3000 alone
-        await l.audition(c[2])
-        #expect(l.unplayable[3] != nil && l.isProblem && u.irs[21]?.name == "Crunch")
-
+        await l.save(c[2])
+        #expect(l.unplayable[3] != nil && l.isProblem && t.asked.isEmpty && !FileManager.default.fileExists(atPath: t.folder.path))
         #expect(u.problems == [] && !u.requests.contains(8))
     }
 
-    @Test func keeps() async throws {
+    @Test func asksBeforeItReplaces() async throws {
         let t = try await ToneSetUp(), l = t.tones!, u = t.unit
         defer { try? FileManager.default.removeItem(at: t.folder) }
         await l.open(7)
-        let c = l.captures!
-        await l.audition(c[0])
-        await l.keep(in: 21, as: "Mine")
-        #expect(l.isProblem && u.irs[21]?.name == "Clean")
-        await l.keep(in: 4, as: "Mine")
-        #expect(u.irs[4]?.name == "Mine" && u.irs[4]!.samples == u.irs[21]!.samples && t.app.unit.irs?[4] == "Mine")
-        #expect(!FileManager.default.fileExists(atPath: t.folder.path))
-
-        // somebody else's is asked about, and a copy kept
-        l.slot = 4
+        let c = l.captures!, first = l.slot
+        await l.save(c[0])
+        let was = u.irs[first]!.samples
+        l.slot = first
         t.says = false
-        await l.audition(c[1])
-        #expect(t.asked.count == 1 && u.irs[4]?.name == "Mine")
+        await l.save(c[1])
+        #expect(t.asked.count == 1 && u.irs[first]?.name == "Clean" && l.slot == first)
         t.says = true
-        await l.audition(c[1])
-        #expect(t.asked.count == 2 && u.irs[4]?.name == "Crunch")
+        await l.save(c[1])
+        #expect(t.asked.count == 2 && u.irs[first]?.name == "Crunch" && l.slot(of: c[0]) == nil && l.slot(of: c[1]) == first && l.slot != first)
         let copies = try FileManager.default.contentsOfDirectory(at: t.folder, includingPropertiesForKeys: nil)
         #expect(copies.count == 1 && copies[0].pathExtension == "wav")
-        #expect(try Array(Data(contentsOf: copies[0]).dropFirst(44)) == u.irs[21]!.samples)
+        #expect(try Array(Data(contentsOf: copies[0]).dropFirst(44)) == was)
         #expect(u.problems == [] && !u.requests.contains(8))
     }
 }

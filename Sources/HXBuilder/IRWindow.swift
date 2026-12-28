@@ -7,14 +7,16 @@ import UniformTypeIdentifiers
 struct IRWindow: View {
     @Environment(IRLibrary.self) private var irs
     @Environment(UnitLibrary.self) private var unit
+    @Environment(\.openWindow) private var openWindow
     static let id = "irs"
-    enum Kind: String, CaseIterable { case all = "All", nam = "NAM Captures", ir = "IRs" }
-    @State private var kind = Kind.all
+    enum Kind: String, CaseIterable { case nam = "NAM", ir = "IR", all = "All" }
+    @State private var kind: Kind
     @State private var hidesEmpty = false
     @State private var picked: Set<Int> = []
     @State private var renaming: Int?
     @State private var name = ""
     @State private var isOver: Int?
+    init(kind: Kind = .nam) { _kind = State(initialValue: kind) }
 
     private var slots: [Int] {
         IREntry.slots.filter { s in
@@ -30,9 +32,18 @@ struct IRWindow: View {
                 Picker("Show", selection: $kind) { ForEach(Kind.allCases, id: \.self) { Text($0.rawValue) } }.pickerStyle(.segmented).labelsHidden().fixedSize()
                 Toggle("Hide empty slots", isOn: $hidesEmpty)
                 Spacer(minLength: 0)
-                if unit.irEntries != nil { Text("\(IREntry.slots.filter { irs.entry($0) != nil }.count) of 128 in use").foregroundStyle(.secondary) }
+                if unit.irEntries != nil {
+                    let all = kind == .nam ? SlotCapture.slots : IREntry.slots
+                    Text("\(free(all)) of \(all.count) slots free").foregroundStyle(.secondary)
+                }
             }
             .padding(12)
+            HStack(spacing: 24) {
+                if kind != .ir { limit("NAM", .orange, "Captures: only slots \(SlotCapture.slots.lowerBound) to \(SlotCapture.slots.upperBound)") }
+                if kind != .nam { limit("IR", .teal, "IRs: any slot, \(IREntry.slots.lowerBound) to \(IREntry.slots.upperBound)") }
+                Spacer(minLength: 0)
+            }
+            .padding([.horizontal, .bottom], 12)
             Divider()
             if unit.irEntries == nil || !unit.isConnected {
                 ContentUnavailableView(unit.isConnected ? "Not Read Yet" : "No HX Effects", systemImage: "cable.connector",
@@ -63,13 +74,23 @@ struct IRWindow: View {
         .onDeleteCommand { delete(picked) }
         .disabled(irs.isBusy)
     }
+    private func badge(_ kind: String, _ color: Color) -> some View {
+        Text(kind).font(.caption2.weight(.semibold)).foregroundStyle(color).frame(width: 34).padding(.vertical, 2).background(color.opacity(0.15), in: .capsule)
+    }
+    private func limit(_ kind: String, _ color: Color, _ text: String) -> some View {
+        HStack(spacing: 7) { badge(kind, color); Text(text).fontWeight(.medium) }
+    }
+    private func free(_ slots: ClosedRange<Int>) -> Int { slots.filter { irs.entry($0) == nil }.count }
     private func row(_ s: Int) -> some View {
         let e = irs.entry(s), nam = irs.isNAM(s), users = e == nil ? [] : irs.users[s] ?? []
         return HStack(spacing: 10) {
             Text("\(s)").font(.callout.monospacedDigit()).foregroundStyle(.secondary).frame(width: 30, alignment: .trailing)
-            Text(e == nil ? "" : nam == nil ? "…" : nam! ? "NAM" : "IR").font(.caption2.weight(.semibold)).foregroundStyle(nam == true ? .orange : .teal)
-                .frame(width: 34).padding(.vertical, 2).background(e == nil ? Color.clear : (nam == true ? Color.orange : .teal).opacity(0.15), in: .capsule)
+            badge(e == nil ? "" : nam == nil ? "…" : nam! ? "NAM" : "IR", nam == true ? .orange : .teal).opacity(e == nil ? 0 : 1)
             Text(verbatim: e?.name ?? "Empty").lineLimit(1).opacity(e == nil ? 0.4 : 1)
+            if nam == true, !SlotCapture.slots.contains(s) {
+                Label("NAM can't play it here", systemImage: "exclamationmark.triangle.fill").font(.caption).foregroundStyle(.orange)
+                    .help("Export it, and add it again to a slot from 1 to \(SlotCapture.slots.upperBound).")
+            }
             Spacer(minLength: 8)
             if !users.isEmpty {
                 Text(verbatim: users.count == 1 ? users[0] : "\(users.count) presets").font(.caption).foregroundStyle(.secondary).lineLimit(1).help(users.joined(separator: "\n"))
@@ -98,15 +119,16 @@ struct IRWindow: View {
             }
             HStack {
                 Button("Add Files…", systemImage: "plus") { choose() }.disabled(!irs.canChange)
+                Button("Get from TONE3000…", systemImage: "square.and.arrow.down") { openWindow(id: ToneWindow.id) }.help("Captures of real amps, to save on the unit")
+                Spacer(minLength: 12)
                 Group {
                     Button("Rename…") { rename(full[0]) }
                     Button("Export…") { export(full[0]) }
                 }
                 .disabled(!irs.canChange || full.count != 1)
                 Button("Delete", role: .destructive) { delete(picked) }.disabled(!irs.canChange || full.isEmpty)
-                Spacer(minLength: 0)
             }
-            Text("Drop .nam or .wav files on a slot, or anywhere in the list. Captures have to be NAM A2 Lite, and go in slots 1 to 21, which its Model knob picks. IRs are for the IR block.")
+            Text("Drop .nam or .wav files on a slot, or anywhere in the list. Captures have to be NAM A2 Lite.")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
         .padding(12).frame(maxWidth: .infinity, alignment: .leading)

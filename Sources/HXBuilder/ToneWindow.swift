@@ -2,7 +2,7 @@ import HXCore
 import HXUSB
 import SwiftUI
 
-/// TONE3000's captures, heard on the unit while playing.
+/// TONE3000's captures, to save on the unit.
 struct ToneWindow: View {
     @Environment(ToneLibrary.self) private var tones
     static let id = "tone3000"
@@ -50,7 +50,7 @@ private struct Welcome: View {
     var body: some View {
         VStack(spacing: 16) {
             ToneLogo(width: 360) { Text("TONE3000").font(.largeTitle.weight(.bold)) }.padding(.bottom, 6)
-            Text("Neural Amp Modeler captures of real amps and pedals, made by musicians everywhere. Sign in, pick a tone, and hear its captures on your HX Effects while you play.")
+            Text("Neural Amp Modeler captures of real amps and pedals, made by musicians everywhere. Sign in, pick a tone, and save its captures on your HX Effects.")
                 .multilineTextAlignment(.center).foregroundStyle(.secondary)
             if tones.key.isEmpty {
                 VStack(alignment: .leading, spacing: 8) {
@@ -142,11 +142,11 @@ private struct ToneDetail: View {
                             Text(t.title).font(.title2.weight(.semibold)).textSelection(.enabled)
                             Text("\(t.gearName) · NAM · by \(t.creator)").foregroundStyle(.secondary)
                             Text("License: \(t.license ?? "not given")").font(.caption).foregroundStyle(.secondary)
-                            if let u = t.page { Link("Open on TONE3000", destination: u).font(.caption) }
+                            if let u = t.page { Link("Listen on TONE3000", destination: u).font(.callout) }
                         }
                     }
                     if let d = t.description, !d.isEmpty { Text(verbatim: d).font(.callout).lineLimit(6).textSelection(.enabled) }
-                    listening.panel()
+                    saving.panel()
                     if tones.captures == nil { ProgressView().frame(maxWidth: .infinity) } else if tones.captures!.isEmpty {
                         Text("This tone has no A2 captures, the ones the HX Effects plays.").foregroundStyle(.secondary)
                     } else {
@@ -162,30 +162,29 @@ private struct ToneDetail: View {
     private func row(_ c: ToneCapture) -> some View {
         VStack(spacing: 0) {
             HStack {
-                if tones.heard?.capture == c { Image(systemName: "speaker.wave.2.fill").foregroundStyle(.tint) }
                 VStack(alignment: .leading) {
                     Text(verbatim: c.name)
                     if let why = tones.unplayable[c.id] { Text(why).font(.caption).foregroundStyle(.secondary) }
                 }
                 Spacer()
-                Button("Audition") { Task { await tones.audition(c) } }.disabled(!tones.canSend || tones.unplayable[c.id] != nil)
+                if let s = tones.slot(of: c) { Label("In slot \(s)", systemImage: "checkmark.circle.fill").font(.callout).foregroundStyle(.green) }
+                Button("Save") { Task { await tones.save(c) } }.help("Save it in slot \(tones.slot)").disabled(!tones.canSend || tones.unplayable[c.id] != nil)
             }
             .padding(.vertical, 8)
             Divider()
         }
     }
-    @ViewBuilder private var listening: some View {
+    private var saving: some View {
         VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 4) {
-                SlotPicker(title: "Listen in slot", slot: Bindable(tones).slot)
-                Text("Set NAM A2 Lite's Model to \(tones.slot).").font(.caption).foregroundStyle(.secondary)
+                SlotPicker(title: "Save in slot", slot: Bindable(tones).slot)
+                Text("To play a capture, add a NAM A2 Lite block to a preset and pick it under Model.").font(.caption).foregroundStyle(.secondary)
             }
-            if !unit.isConnected { Text("Plug in the HX Effects, with HX Edit closed, to hear captures.").font(.callout).foregroundStyle(.secondary) }
+            if !unit.isConnected { Text("Plug in the HX Effects, with HX Edit closed, to save captures.").font(.callout).foregroundStyle(.secondary) }
             else if unit.irEntries == nil { Text("Read the unit's presets first (Unit > Read Presets).").font(.callout).foregroundStyle(.secondary) }
             if tones.isBusy || !tones.status.isEmpty {
                 HStack { if tones.isBusy { ProgressView().controlSize(.small) }; StatusLine() }
             }
-            if let h = tones.heard { Divider(); Keeper(heard: h).id(h.capture.id) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -200,32 +199,5 @@ private struct SlotPicker: View {
             ForEach(SlotCapture.slots, id: \.self) { n in Text(verbatim: "\(n)  \(unit.irs == nil ? "" : unit.irs![n] ?? "(empty)")").tag(n) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)           // a long name is cut, not what is beside it
-    }
-}
-
-/// Keeps the capture being heard in a slot of its own.
-private struct Keeper: View {
-    @Environment(ToneLibrary.self) private var tones
-    @Environment(UnitLibrary.self) private var unit
-    let heard: ToneLibrary.Heard
-    @State private var slot = 0
-    @State private var name = ""
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            (Text("Hearing ") + Text(verbatim: heard.capture.name).bold() + Text(verbatim: " from \(heard.tone.title) by \(heard.tone.creator)")).font(.callout)
-                .fixedSize(horizontal: false, vertical: true)
-            LabeledContent("Name on the unit") { TextField("Name on the unit", text: $name).labelsHidden().textFieldStyle(.roundedBorder) }
-            // what the knob has room for
-            Text(verbatim: "NAM's Model knob shows “\(name.prefix(9))”.").font(.caption).foregroundStyle(.secondary)
-            HStack {
-                SlotPicker(title: "Keep in", slot: $slot)
-                Button("Keep") { Task { await tones.keep(in: slot, as: name) } }.disabled(!tones.canSend || slot == heard.slot || name.trimmingCharacters(in: .whitespaces).isEmpty).fixedSize()
-            }
-        }
-        .onAppear {
-            name = heard.capture.name
-            slot = SlotCapture.slots.first { unit.irs?[$0] == nil && $0 != heard.slot } ?? (heard.slot == 1 ? 2 : 1)
-        }
     }
 }

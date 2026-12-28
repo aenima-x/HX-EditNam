@@ -167,7 +167,8 @@ These favorites live on your Mac. They're separate from the ones you may have in
 HX Effects has no amps of its own. The hx-effects-nam-lite firmware lets it play **NAM captures**: snapshots of the sound of a
 real amp, made by people all over the world. Its versions with Amps also add amps and cabinets to the list of effects.
 
-Add the effect **NAM A2 Lite** and choose the amp under **Model**:
+Add the effect **NAM A2 Lite** and choose the amp under **Model**, which lists the captures on your pedal. (An IR block lists
+only the IRs.)
 
 ![The NAM block, playing a capture](docs/images/nam.png)
 
@@ -176,11 +177,12 @@ Add the effect **NAM A2 Lite** and choose the amp under **Model**:
 ![The TONE3000 window](docs/images/tone3000.png)
 
 [TONE3000](https://www.tone3000.com) is a huge library of captures shared by players. Open it with **Unit > Captures from
-TONE3000…**, sign in with your account, and you'll see your favorite tones, the ones
+TONE3000…**, or from the list of IRs and captures. Sign in with your account, and you'll see your favorite tones, the ones
 you've downloaded, and what's new and popular.
 
-1. Click **Audition** next to a capture to hear it through your pedal, with your own guitar.
-2. Like it? Give it a name, choose a place, and click **Keep**.
+1. To hear what a tone sounds like, click **Listen on TONE3000**, which opens its page.
+2. Click **Save** next to a capture to put it on your pedal. It goes to the first empty place, or to the one you choose.
+3. Add **NAM A2 Lite** to a preset, and pick the capture under **Model**.
 
 The first time, it asks for a key: you make one in your TONE3000 settings, and the app tells you how. Use the **publishable** one,
 which starts with `t3k_pub_`. Never paste a secret one here.
@@ -190,13 +192,16 @@ which starts with `t3k_pub_`. Never paste a secret one here.
 ![The list of IRs and captures on the pedal](docs/images/irs.png)
 
 **Unit > IRs and NAM Captures…** shows everything your pedal has stored, and tells amp captures (**NAM**) from speaker cabinet
-sounds (**IR**). It also shows which presets use each one.
+sounds (**IR**). Choose what you see at the top: **NAM**, **IR** or **All**. It also shows which presets use each one.
 
 - **Add:** drag your files to the list, or click **Add Files…**. Captures are `.nam` files, and IRs are `.wav` or `.aif` files.
+- **Get from TONE3000…** opens the window above, to save more captures.
 - **Rename**, **Export** to your Mac, or **Delete**.
 
-Two things to know about captures: they have to be of the **A2 Lite** kind, the one the pedal can play, and they only work in
-places **1 to 21**. IRs can go in any of the 128.
+> **Captures only work in places 1 to 21.** That's as far as the pedal's NAM A2 Lite goes. IRs can go in any place, 1 to 128:
+> keep them from 22 on, and you'll have more room for captures. The app does that by itself, unless you drop a file on a place.
+
+Captures also have to be of the **A2 Lite** kind, the one the pedal can play.
 
 ## Command Center
 
@@ -247,7 +252,9 @@ pedal, not for one preset. **Turn your amp down first:** the change can be loud.
 **The app doesn't see my pedal.** Quit HX Edit, check the cable, and make sure the pedal is on. Then click **Read Unit**.
 
 **I moved a knob and can't hear it.** Look at the bar at the top. If it's green, you're live. If it says that something isn't on
-the unit yet, click **Apply**. The lightning bolt at the top right turns live editing on and off.
+the unit yet, click **Apply**. If it says **Not live**, the pedal plays something else: **Apply** sends it what you see, and **Discard
+and Open** goes back to what the pedal plays. The lightning bolt at the top right turns live editing on and off: it's green when
+the pedal plays what you see, orange when something is missing, and crossed out when it's off.
 
 **Can I use it without the pedal?** Yes. Open a backup or a file, edit it, and send it to the pedal later.
 

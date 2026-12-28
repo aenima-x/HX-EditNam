@@ -93,6 +93,18 @@ func irCopies(in folder: URL?) throws -> @Sendable (IREntry, [UInt8]) throws -> 
     func entry(_ slot: Int) -> IREntry? { unit.irEntries?.first { $0.slot == slot && !$0.md5.isEmpty } }
     func isNAM(_ slot: Int) -> Bool? { entry(slot).flatMap { kinds[$0.md5] } }
 
+    struct Choice: Identifiable, Equatable { var id: Int, title: String }
+    /// What a block can pick: the captures for NAM, the IRs for the others, what isn't known yet, and always what it has now.
+    /// Nil when the unit wasn't read.
+    func choices(nam: Bool, in slots: ClosedRange<Int>, now: Int) -> [Choice]? {
+        guard unit.irEntries != nil else { return nil }
+        return slots.compactMap { s in
+            let e = entry(s), isOther = isNAM(s) == !nam
+            guard s == now || (e != nil && !isOther) else { return nil }
+            return Choice(id: s, title: "\(s)  \(e?.name ?? "(empty)")" + (isOther ? nam ? " (an IR)" : " (a NAM capture)" : ""))
+        }
+    }
+
     /// Finds out what isn't known: what kind each slot's content is, and who uses it.
     func look() async {
         let presets = unit.source == .unit ? unit.presets : [], lib = library()
@@ -103,7 +115,7 @@ func irCopies(in folder: URL?) throws -> @Sendable (IREntry, [UInt8]) throws -> 
         defer { isBusy = false }
         do { for (slot, s) in try await unit.samples(of: unknown) { if let e = unknown.first(where: { $0.slot == slot }) { learn(e.md5, NAMCapture.isOne(s)) } } } catch { tell(error) }
     }
-    private func learn(_ md5: String, _ isNAM: Bool) {
+    func learn(_ md5: String, _ isNAM: Bool) {
         kinds[md5] = isNAM
         defaults.set(kinds, forKey: Self.kindsKey)
     }

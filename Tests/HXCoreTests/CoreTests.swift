@@ -274,6 +274,17 @@ import Testing
         #expect(live > 200)
     }
 
+    /// NAM's capture changes while it plays.
+    @Test func anotherCaptureGoesLive() throws {
+        let nam = lib.models.first { $0.name == "NAM A2 Lite" }!, at = Preset.Place(path: 0, slot: 2), k = nam.knobs.first { $0.picksIR }!
+        var a = Preset(firmware: .amps)
+        try a.place(.init(nam), at: at, lib)
+        var b = a, playing = a
+        b.setValue(.number(7), of: k, at: at, lib)
+        let d = b.differences(from: &playing, lib), i = try #require(lib.parameterIndex(k, of: b[at]!))
+        #expect(d.rest == nil && d.live == [.knob(position: at.position, knob: i, value: .int(7))] && playing == b)
+    }
+
     @Test func whatHasToBeApplied() throws {
         var a = Preset(firmware: .amps)
         let at = Preset.Place(path: 0, slot: 2), delay = lib.models.first { $0.group == .delay && $0.hasMono && $0.hasStereo }!, k = delay.knobs.first { $0.kind == .decimal }!

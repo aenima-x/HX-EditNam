@@ -100,22 +100,35 @@ private struct KnobMouse: NSViewRepresentable {
     func updateNSView(_ v: Surface, context: Context) { v.mouse = self }
 }
 
+/// The IR or the capture a block plays, with room for its whole name.
+struct SlotMenu: View {
+    let knob: Knob, value: KnobValue, stereo: Bool
+    /// What the unit holds; nil when it wasn't read.
+    let slots: [IRLibrary.Choice]?
+    let set: (KnobValue) -> Void
+
+    private var choices: [IRLibrary.Choice] {
+        slots ?? (Int(knob.min.double)...Int(knob.maximum(stereo: stereo).double)).map { .init(id: $0, title: "Slot \($0)") }
+    }
+    var body: some View {
+        Picker(knob.name, selection: Binding { Int(value.double) } set: { set(.number(Double($0))) }) {
+            ForEach(choices) { Text(verbatim: $0.title).tag($0.id) }
+        }
+        .controlSize(.large).fixedSize()
+        .help(choices.first { $0.id == Int(value.double) }?.title ?? "")
+    }
+}
+
 /// A knob, switch or menu with its name and value, whichever suits the parameter.
 struct ParameterView: View {
     let knob: Knob, value: KnobValue, stereo: Bool, color: Color
-    var irs: [Int: String]? = nil
     let set: (KnobValue) -> Void
     var began: () -> Void = {}, ended: () -> Void = {}
 
     private var choices: ClosedRange<Int>? {
         guard knob.kind == .whole else { return nil }
         let lo = Int(knob.min.double), hi = Int(knob.maximum(stereo: stereo).double)
-        return hi >= lo && (knob.picksIR || ((!knob.labels.isEmpty || knob.displayType == "list") && hi - lo < 200)) ? lo...hi : nil
-    }
-    private func title(_ n: Int) -> String {
-        guard knob.picksIR else { return knob.text(.number(Double(n))) }
-        guard let irs else { return "IR \(n)" }
-        return "\(n)  \(irs[n] ?? "(empty)")"
+        return hi >= lo && (!knob.labels.isEmpty || knob.displayType == "list") && hi - lo < 200 ? lo...hi : nil
     }
 
     var body: some View {
@@ -128,7 +141,7 @@ struct ParameterView: View {
                 noValue
             } else if let choices {
                 Picker(knob.name, selection: Binding { Int(value.double) } set: { set(.number(Double($0))) }) {
-                    ForEach(choices, id: \.self) { Text(title($0)).tag($0) }
+                    ForEach(choices, id: \.self) { Text(knob.text(.number(Double($0)))).tag($0) }
                 }
                 .labelsHidden().frame(height: 58)
                 noValue

@@ -44,8 +44,8 @@ extension Preset {
                 if old.snapshotBypass { old.states[snapshot] = new.states[snapshot] } else { old.states = Array(repeating: new.states[snapshot], count: Self.snapshotCount) }
             }
             for k in m.knobs where !same(new.value(k), old.value(k)) {
-                // an IR's slot goes with the IR's own mark in the preset, and NAM's Model loads a capture
-                guard let i = lib.parameterIndex(k, of: new), let param = lib.firmwareName(of: new).flatMap({ lib.table[$0]?.params[i] }), !k.picksIR, !lib.isShortLooper(new) else {
+                // an IR's slot goes with the IR's own mark in the preset; NAM's Model is only a number
+                guard let i = lib.parameterIndex(k, of: new), let param = lib.firmwareName(of: new).flatMap({ lib.table[$0]?.params[i] }), !k.picksIR || lib.isNAMModel(k, of: new), !lib.isShortLooper(new) else {
                     cannot("\(m.name)'s \(k.name)")
                     continue
                 }
@@ -80,5 +80,26 @@ extension Preset {
         if switches != playing.switches { cannot("footswitch labels") }
         if commands != playing.commands { cannot("commands") }
         return out
+    }
+
+    /// Takes over what changed on the unit, whose preset went from `old` to `new`, and leaves the rest as it is here. False, with
+    /// nothing changed, when that isn't only knobs and blocks on and off, or a block isn't here any more.
+    public mutating func takeOver(from old: Preset, to new: Preset, _ lib: ModelLibrary) -> Bool {
+        var o = old, out = self
+        guard new.differences(from: &o, lib).rest == nil else { return false }
+        for p in places {
+            guard let a = old[p], let b = new[p], let m = lib[b.model] else { continue }
+            let knobs = m.knobs.filter { Float(a.value($0).double) != Float(b.value($0).double) }
+            guard a.states != b.states || !knobs.isEmpty else { continue }
+            guard var mine = self[p], mine.model == b.model, mine.stereo == b.stereo else { return false }
+            if a.states != b.states { mine.states = b.states }
+            for k in knobs {
+                mine.values[k.id] = b.value(k)
+                if case .snapshots? = mine.controllers[k.id], case .snapshots(let v)? = b.controllers[k.id] { mine.controllers[k.id] = .snapshots(v) }
+            }
+            out[p] = mine
+        }
+        self = out
+        return true
     }
 }

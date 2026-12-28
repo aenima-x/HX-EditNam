@@ -79,7 +79,7 @@ extension Windows { @MainActor @Suite(.serialized) struct Screenshots {
         e.selection = .place(place(0, 5))
         try await take("editor", main(a), 1320, 860, isMain: true, sharp: false, part: [("chain", .init(x: 236, y: 122, width: 782, height: 358)), ("presets", .init(x: 0, y: 54, width: 232, height: 520)), ("models", .init(x: 1025, y: 54, width: 295, height: 640))])
         e.selection = .place(place(0, 2))
-        try await take("", main(a), 1320, 860, isMain: true, part: [("nam", .init(x: 236, y: 476, width: 818, height: 344))])
+        try await take("", main(a), 1320, 860, isMain: true, part: [("nam", .init(x: 236, y: 476, width: 818, height: 382))])
         a.tab = .switches
         a.footswitch = 5
         try await take("footswitches", main(a), 1320, 960, isMain: true, sharp: false)
@@ -97,7 +97,7 @@ extension Windows { @MainActor @Suite(.serialized) struct Screenshots {
         await a.live.stop()
         try await take("send", SendView().environment(a).environment(a.editor).environment(a.unit), 460, 330)
         await a.irs.look()
-        try await take("irs", IRWindow().environment(a.irs).environment(a.unit), 760, 680, title: "IRs and NAM Captures")
+        try await take("irs", IRWindow(kind: .all).environment(a.irs).environment(a.unit), 760, 680, title: "IRs and NAM Captures")
         try await take("settings", SettingsView().environment(a.unit), 400, 330)
         try await take("firmware", FirmwareView().environment(a), 420, 400)
     }
@@ -112,7 +112,7 @@ extension Windows { @MainActor @Suite(.serialized) struct Screenshots {
         t.answers["/models"]!.1 = t.answers["/models"]!.1.replacing("Clean", with: "Gain 3 - Clean").replacing("Crunch", with: "Gain 6 - Crunch").replacing("Odd", with: "Gain 9 - Lead")
         t.answers["/f/3"] = t.answers["/f/1"]
         await t.tones.start(); await t.tones.open(7)
-        await t.tones.audition(t.tones.captures![1])
+        await t.tones.save(t.tones.captures![1])
         try #require(!t.tones.isProblem)
         try await take("tone3000", ToneWindow().environment(t.tones).environment(t.app.unit), ToneWindow.size.width, ToneWindow.size.height, title: "TONE3000", sharp: false)
     }

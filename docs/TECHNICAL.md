@@ -20,8 +20,8 @@ Tools/make_app.sh        # builds build/HX-Effects Editor.app
 
 ```bash
 Tools/make_release.sh          # a zip for Apple and Intel Macs, in build/release
-git tag -a v1.0.2 -m "HX-Effects Editor 1.0.2" && git push origin main v1.0.2
-gh release create v1.0.2 build/release/HX-Effects-Editor-1.0.2.zip --title "HX-Effects Editor 1.0.2" --notes-file notes.md
+git tag -a v1.0.3 -m "HX-Effects Editor 1.0.3" && git push origin main v1.0.3
+gh release create v1.0.3 build/release/HX-Effects-Editor-1.0.3.zip --title "HX-Effects Editor 1.0.3" --notes-file notes.md
 ```
 
 The app is signed without an Apple Developer account, so a Mac that downloads it asks once before opening it.
@@ -133,10 +133,15 @@ else waits for Apply, which stores the preset in its slot and loads it again. No
 Save (⌘S) stores the preset in the slot the unit plays, or asks for a slot when it isn't that one's. It writes a file on the Mac only for a
 preset opened from one, or with no unit; ⇧⌘S always does. The question before changes are lost saves in the same place.
 
-- `Preset.differences` (`LiveChanges`) says what can go over live. An IR block's slot and NAM's Model wait for Apply, unlike
-  on the page: the first goes with the IR's MD5 in the preset, the second loads a capture.
+- `Preset.differences` (`LiveChanges`) says what can go over live. An IR block's slot waits for Apply, unlike on the
+  page: it goes with the IR's MD5 in the preset. NAM's Model goes over as a knob, as on the page (tried on a real unit
+  on 2026-12-28: the sound changes at once). (Changed by a snapshot, the unit
+  shows the other number but doesn't load the capture, so Model takes no controller.)
 - A preset with blocks on both paths at the same place is shown with them moved along, and isn't edited live until it's applied.
 - Reading, sending or saving closes the session and opens it again after (about 2 seconds).
+- With something waiting for Apply, the rest stays live: a knob or a block changed on the unit is taken over (`Preset.takeOver`), also
+  one changed during a pause. The two are apart, and nothing goes over, when the unit changes anything else, or a block that isn't in
+  the editor any more, and when the app opens with changes that weren't saved.
 - The preset the unit plays has its split and merge at 0 while path B is empty. One stored like that crashed a unit, so
   whatever is sent gets places for them (`PresetBlob.withRouting`), an unchanged copy too.
 - After a load request (op 20) the unit answers that it's done in 4 ms, but goes to the preset some 0.4 s later:
@@ -192,17 +197,18 @@ How they are made, from 44 of an HX Effects and some 2,000 of its siblings (not 
 
 ## TONE3000
 
-Unit > Captures from TONE3000 (⌘T), as in `tools/audition/`. It needs a publishable key (`t3k_pub_…`) from your own TONE3000
+Unit > Captures from TONE3000 (⌘T), after `tools/audition/`. It needs a publishable key (`t3k_pub_…`) from your own TONE3000
 settings, with `hx-preset-builder://callback` as redirect address if it asks for one. Never put a secret key in the app.
 
 - Sign-in is TONE3000's page, in the system's sign-in window; the tokens are kept in the Keychain. An app built again is
   another one to the Keychain, so macOS may ask once more.
-- Audition converts a capture and stores it in the slot for listening (21 unless changed). It replaces only what it put there
-  itself without asking. Keep stores it in another slot. What is replaced goes to the Replaced Presets folder as a `.wav`
-  that HX Edit imports.
+- Save converts a capture and stores it in the first empty slot from 1 to 21, or in the one picked. It asks before replacing
+  anything, and what is replaced goes to the Replaced Presets folder as a `.wav` that HX Edit imports. There is no listening on
+  the unit first, as the original's page has: a tone's page on TONE3000 is for that.
 - Captures aren't saved on the Mac.
 
-Signing in, listening to a capture and keeping it in a slot have been done with the real TONE3000 and a real unit. The tests use
+Signing in and storing a capture in a slot have been done with the real TONE3000 and a real unit, before Save took the place of
+Audition and Keep. The tests use
 made-up ones.
 
 ## IRs and your own captures
@@ -211,6 +217,9 @@ Unit > IRs and NAM Captures (⌘I): the 128 User IR slots, which presets use eac
 (`IRLibrary`, `IRWindow`). The requests are HX Edit's, as `web/flasher.js` makes them: op 9 stores, 10 renames, 11 reads, 15 deletes.
 
 - A `.nam` is converted as on the setup page, and has to be A2 Lite. NAM A2 Lite's Model knob only reaches slots 1 to 21, so captures go there.
+  The limit is in the firmware: Model is a plain list of 21 values, the longest a stock model has (`nam_host.py` in the original).
+- A NAM block lists only captures, and an IR block only IRs (`IRLibrary.choices`), plus whatever the block has now. What a slot holds
+  is found out by reading its samples once, when such a block or the IR window is opened, and remembered by MD5.
 - A `.wav` or `.aif` becomes what HX Edit's guide describes: 48 kHz, mono (the left channel), 2,048 samples, cut or filled with
   silence. Its level isn't changed. HX Edit's own conversion hasn't been compared with this one.
 - A capture is told from an IR by its header, so a converted one that was exported as `.wav` comes back as it was.

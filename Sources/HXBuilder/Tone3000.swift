@@ -162,14 +162,13 @@ struct Tone: Decodable, Identifiable, Equatable {
 struct ToneCapture: Decodable, Identifiable, Equatable { var id: Int, name: String, model_url: String? }
 struct Page<T: Decodable>: Decodable { var data: [T]? }
 
-/// The TONE3000 window: picking a tone, hearing its captures on the unit, keeping one.
+/// The TONE3000 window: picking a tone, and saving its captures on the unit.
 @MainActor @Observable final class ToneLibrary {
     enum Tab: String, CaseIterable, Identifiable {
         case favorited, downloaded, created, trending, latest
         var id: Self { self }
         var name: String { self == .favorited ? "Favorites" : rawValue.capitalized }
     }
-    struct Heard: Equatable { var capture: ToneCapture, tone: Tone, samples: [UInt8], slot: Int }
 
     private(set) var isSignedIn: Bool
     private(set) var user: Tone.User?
@@ -183,12 +182,20 @@ struct Page<T: Decodable>: Decodable { var data: [T]? }
     private(set) var isBusy = false
     private(set) var status = ""
     private(set) var isProblem = false
-    private(set) var heard: Heard?
-    var slot: Int { didSet { defaults.set(slot, forKey: "tone3000Slot") } }
+    /// Where the next capture goes: the first empty slot that NAM reaches, unless another is picked.
+    var slot: Int {
+        get { picked ?? SlotCapture.slots.first { entry($0) == nil } ?? SlotCapture.slots.upperBound }
+        set { picked = newValue }
+    }
+    private var picked: Int?
+    /// The MD5 of what was made of each capture.
+    private var saved: [Int: String] = [:]
     private(set) var key: String
 
-    /// For as long as the app runs, to go back and forth between captures.
+    /// For as long as the app runs.
     @ObservationIgnored private var converted: [Int: (samples: [UInt8], warning: String?)] = [:]
+    /// Told the MD5 of each capture that goes to the unit.
+    @ObservationIgnored var willSave: (String) -> Void = { _ in }
     @ObservationIgnored private let service: ToneService
     @ObservationIgnored private let unit: UnitLibrary
     @ObservationIgnored private let folder: URL?
@@ -206,8 +213,6 @@ struct Page<T: Decodable>: Decodable { var data: [T]? }
         self.service = service ?? ToneService(key: { defaults.string(forKey: "tone3000Key") ?? "" })
         key = defaults.string(forKey: "tone3000Key") ?? ""
         isSignedIn = self.service.isSignedIn
-        let s = defaults.integer(forKey: "tone3000Slot")
-        slot = SlotCapture.slots.contains(s) ? s : SlotCapture.slots.upperBound
     }
 
     private func say(_ s: String, problem: Bool = false) { status = s; isProblem = problem }
@@ -265,11 +270,11 @@ struct Page<T: Decodable>: Decodable { var data: [T]? }
 
     var canSend: Bool { unit.isConnected && unit.irEntries != nil && !unit.isBusy && !isBusy }
     private func entry(_ slot: Int) -> IREntry? { unit.irEntries?.first { $0.slot == slot && !$0.md5.isEmpty } }
-    /// What this window last put in a slot to be heard, which it may replace without asking.
-    private func auditioned(_ slot: Int) -> String? { defaults.string(forKey: "tone3000Heard\(slot)") }
+    /// The slot the unit holds a capture in, for one that was saved since the app was opened.
+    func slot(of c: ToneCapture) -> Int? { saved[c.id].flatMap { m in unit.irEntries?.first { $0.md5 == m }?.slot } }
 
-    func audition(_ c: ToneCapture) async {
-        guard canSend, let tone else { return }
+    func save(_ c: ToneCapture) async {
+        guard canSend else { return }
         isBusy = true
         defer { isBusy = false }
         let slot = slot
@@ -285,33 +290,17 @@ struct Page<T: Decodable>: Decodable { var data: [T]? }
                     return say("“\(c.name)” can't play on the HX Effects.", problem: true)
                 }
             }
-            let made = converted[c.id]!
-            let new = SlotCapture(name: c.name, samples: made.samples), old = entry(slot)
-            let isOwn = old == nil || old!.md5 == auditioned(slot) || old!.md5 == new.md5
-            guard isOwn || confirm("Use slot \(slot) for listening?", "It holds “\(old!.name)”, which is replaced. A copy is kept on this Mac.") else { return say("Nothing sent. Pick another slot for listening.") }
-            say("Sending it to slot \(slot)…")
-            try await unit.store(new, in: slot, keepCopy: isOwn ? nil : try copy())
-            defaults.set(new.md5, forKey: "tone3000Heard\(slot)")
-            heard = Heard(capture: c, tone: tone, samples: made.samples, slot: slot)
-            say("In slot \(slot): play it with NAM A2 Lite on Model \(slot)." + (made.warning.map { " " + $0 } ?? ""))
-        } catch { tell(error) }
-    }
-    /// The capture being heard, in a slot where the next one won't replace it.
-    func keep(in slot: Int, as name: String) async {
-        guard canSend, let heard else { return }
-        guard slot != heard.slot else { return say("That's the slot for listening: the next capture would replace it.", problem: true) }
-        let new = SlotCapture(name: name, samples: heard.samples), old = entry(slot)
-        if let old {
-            if old.md5 == new.md5 { return say("Slot \(slot) holds it already, as “\(old.name)”.") }
-            guard confirm("Replace what slot \(slot) holds?", "“\(old.name)” is replaced by “\(new.name)”. A copy is kept on this Mac.") else { return say("Nothing kept.") }
-        }
-        isBusy = true
-        defer { isBusy = false }
-        do {
-            say("Copying it to slot \(slot)…")
+            let made = converted[c.id]!, new = SlotCapture(name: c.name, samples: made.samples)
+            saved[c.id] = new.md5
+            if let there = self.slot(of: c) { return say("“\(c.name)” is in slot \(there) already.") }
+            if let old = entry(slot) {
+                guard confirm("Replace what slot \(slot) holds?", "“\(old.name)” is replaced by “\(new.name)”. A copy is kept on this Mac.") else { return say("Nothing saved.") }
+            }
+            say("Saving it in slot \(slot)…")
+            willSave(new.md5)
             try await unit.store(new, in: slot, keepCopy: try copy())
-            defaults.removeObject(forKey: "tone3000Heard\(slot)")
-            say("Kept in slot \(slot) as “\(new.name)”.")
+            picked = nil
+            say("“\(new.name)” is in slot \(slot)." + (made.warning.map { " " + $0 } ?? ""))
         } catch { tell(error) }
     }
     /// A .wav that HX Edit imports.

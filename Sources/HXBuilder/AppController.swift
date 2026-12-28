@@ -8,7 +8,11 @@ import UniformTypeIdentifiers
 @MainActor @Observable final class AppController {
     let editor: Editor, unit: UnitLibrary, live: LiveEditing, favorites: Favorites
     /// Made when its window opens: it looks for the sign-in in the Keychain.
-    @ObservationIgnored private(set) lazy var tones = ToneLibrary(unit: unit, folder: replacedFolder)
+    @ObservationIgnored private(set) lazy var tones = {
+        let t = ToneLibrary(unit: unit, folder: replacedFolder)
+        t.willSave = { [unowned self] in irs.learn($0, true) }
+        return t
+    }()
     @ObservationIgnored private(set) lazy var irs = IRLibrary(unit: unit, folder: replacedFolder, defaults: editor.defaults) { [unowned self] in editor.library(unitFirmware ?? editor.firmware) }
     /// The sidebar's row that is open in the editor.
     private(set) var openRow: Int?
