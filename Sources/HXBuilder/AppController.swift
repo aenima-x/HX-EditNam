@@ -16,6 +16,8 @@ import UniformTypeIdentifiers
     @ObservationIgnored private(set) lazy var irs = IRLibrary(unit: unit, folder: replacedFolder, defaults: editor.defaults) { [unowned self] in editor.library(unitFirmware ?? editor.firmware) }
     /// The sidebar's row that is open in the editor.
     private(set) var openRow: Int?
+    /// Whether this row's preset has changes in the editor that aren't stored.
+    func isUnsaved(row: Int) -> Bool { row == openRow && editor.hasChanges }
     private(set) var file: URL?
     enum Leaving { case save, discard, stay }
     /// Asks before changes are lost. The tests answer for themselves.

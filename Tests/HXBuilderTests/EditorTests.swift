@@ -422,7 +422,7 @@ func place(_ path: Int, _ slot: Int) -> Preset.Place { .init(path: path, slot: s
         e.endDrag("Turn")
         e.toggle(delay)
         try await wait("the unit has them") { value(u, i) == 0.5 && u.requests.contains(41) }
-        #expect(a.live.isInStep && e.hasChanges && u.presets[2]!.blob == stored)
+        #expect(a.live.isInStep && e.hasChanges && u.presets[2]!.blob == stored && a.isUnsaved(row: 2) && !a.isUnsaved(row: 0))
         await a.live.stop()
         #expect(u.requests.filter { $0 == 30 }.count < 20)      // only the latest of what waits
         #expect(u.closed && u.problems == [] && !a.live.isOn && !u.requests.contains(8) && !u.requests.contains(71))
@@ -441,7 +441,7 @@ func place(_ path: Int, _ slot: Int) -> Preset.Place { .init(path: path, slot: s
         u.loaded = 0; u.playing = nil
         u.announce(4, .dict([107: .int(0), 108: .int(0)]))
         try await wait("1A") { a.live.slot == 0 && a.openRow == 0 && e.preset.name == "Preset 0" }
-        #expect(!e.hasChanges && a.live.isInStep)
+        #expect(!e.hasChanges && a.live.isInStep && !a.isUnsaved(row: 2))
         // and the other way round
         a.open(row: 2)
         try await wait("1C") { u.loaded == 2 && a.live.slot == 2 && a.openRow == 2 && e.preset.name == "Preset 2" }

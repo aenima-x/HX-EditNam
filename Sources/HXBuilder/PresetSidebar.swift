@@ -2,6 +2,14 @@ import HXCore
 import HXUSB
 import SwiftUI
 
+/// Beside a preset's name: what was changed in it isn't stored yet.
+struct UnsavedMark: View {
+    var body: some View {
+        Circle().fill(.orange).frame(width: 8, height: 8).help("Changed, and not saved yet")
+            .accessibilityElement().accessibilityLabel("Not saved")
+    }
+}
+
 struct PresetSidebar: View {
     @Environment(AppController.self) private var app
     @Environment(UnitLibrary.self) private var unit
@@ -18,6 +26,7 @@ struct PresetSidebar: View {
                     HStack(spacing: 8) {
                         Text(p.entry.slot).font(.callout.monospacedDigit()).foregroundStyle(.secondary).frame(width: 32, alignment: .leading)
                         Text(p.bytes == nil ? "Empty" : p.entry.name).lineLimit(1)
+                        if app.isUnsaved(row: p.id) { UnsavedMark() }
                         Spacer(minLength: 0)
                         if unit.loaded == p.id { Image(systemName: "speaker.wave.2.fill").font(.caption).foregroundStyle(.tint).help("Loaded on the unit") }
                     }

@@ -181,6 +181,7 @@ private struct SnapshotBar: View {
             HStack(spacing: 14) {
                 LimitedField(title: "Preset name", text: p.name, limit: Preset.nameLimit, bytes: true) { n in editor.edit("Rename Preset") { $0.name = n } }
                     .font(.headline).frame(maxWidth: 220)
+                UnsavedMark().opacity(editor.hasChanges ? 1 : 0).accessibilityHidden(!editor.hasChanges)
                 Spacer(minLength: 0)
                 let commands = p.commands.filter { $0.type != 0 }.count
                 Picker("Show", selection: Bindable(app).tab) {
