@@ -62,7 +62,6 @@ struct ModelBrowser: View {
             HStack(spacing: 6) {
                 ModelIcon(model: m, size: 26, symbolSize: 13)
                 Text(m.name).lineLimit(1)
-                if m.addedBy != nil { Image(systemName: "star.fill").font(.system(size: 8)).foregroundStyle(.secondary) }
                 Spacer()
                 Text(percent(m.load(stereo: stereo && m.hasStereo))).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
             }
