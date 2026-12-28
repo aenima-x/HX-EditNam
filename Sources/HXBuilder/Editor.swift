@@ -66,6 +66,7 @@ import Observation
     func edit(_ name: String, _ change: (inout Preset) throws -> Void) {
         var new = preset
         do { try change(&new) } catch { return say(error.localizedDescription) }
+        if let f = new.overfullSwitch, new.switchUses(f) > preset.switchUses(f) { return say("FS\(f) has \(Preset.switchLimit) things on it already, the most the unit takes.") }
         new.clearUnusedSwitches()
         guard new != preset else { return }
         let old = preset
@@ -126,7 +127,7 @@ import Observation
     }
     func set(_ v: KnobValue, of k: Knob, at p: Place) {
         var split = false
-        edit("Change \(k.name)") { split = $0.setValue(v, of: k, at: p, lib) }
+        edit("Change \(k.name)") { split = $0.turn(v, of: k, at: p, lib) }
         if split { say("\(k.name) now has its own value in each snapshot.") }
     }
     /// Not a step to undo, as it changes nothing in the preset but where it starts.

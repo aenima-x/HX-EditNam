@@ -9,6 +9,8 @@ import SwiftUI
     /// By the firmware's name and the one it shows: hx-effects-nam-lite's effects go by a stock model's name, not by its looks.
     private let files: [String: String]
     private var images: [String: NSImage] = [:]
+    /// Line 6's logo.
+    private(set) lazy var logo = folder.flatMap { NSImage(contentsOf: $0.appending(path: "logo.png")) }
 
     init(folder: URL?) {
         self.folder = folder

@@ -145,7 +145,91 @@ private func place(_ path: Int, _ slot: Int) -> Preset.Place { .init(path: path,
     @Test func dragsReadBack() {
         if case .block(let p)? = Dragged(Dragged.block(place(1, 8)).text) { #expect(p == place(1, 8)) } else { Issue.record("block") }
         if case .model(let id, let s)? = Dragged(Dragged.model("a:b", stereo: true).text) { #expect(id == "a:b" && s) } else { Issue.record("model") }
-        for bad in ["", "hello", "hx-place:0:9", "hx-place:2:0", "hx-place:0:-1"] { #expect(Dragged(bad) == nil) }
+        let f = UUID()
+        if case .favorite(let id)? = Dragged(Dragged.favorite(f).text) { #expect(id == f) } else { Issue.record("favorite") }
+        for bad in ["", "hello", "hx-favorite:0:x", "hx-place:0:9", "hx-place:2:0", "hx-place:0:-1"] { #expect(Dragged(bad) == nil) }
+    }
+
+    @Test func favorites() throws {
+        let file = URL.temporaryDirectory.appending(path: "hx-\(UUID()).json"), e = newEditor(), at = place(0, 0)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let m = some(e, .delay), k = m.knobs.filter { $0.kind == .decimal }
+        e.put(m, at: at)
+        e.set(k[0].max, of: k[0], at: at)
+        e.edit("") {
+            $0.setSnapshotBypass(true, at: at); $0[at]!.footswitch = 3
+            $0.setController(.exp1, of: k[1], at: at, e.lib)
+        }
+        e.selectSnapshot(1)
+        e.toggle(at)
+        e.set(k[0].min, of: k[0], at: at)                       // a value of its own in this snapshot
+        let list = Favorites(file: file, library: e.library)
+        try list.add(e.preset[at]!, as: " Mine ", snapshot: 1, firmware: e.firmware)
+        try list.add(e.preset[at]!, as: "Other", snapshot: 0, firmware: e.firmware)
+
+        // read back from the file, and put in another preset
+        let again = Favorites(file: file, library: e.library), other = newEditor(), mine = try #require(again.named("mine"))
+        #expect(again.items == list.items && again.items.map(\.name) == ["Mine", "Other"])
+        other.put(mine, at: place(1, 4))
+        let b = try #require(other.preset[place(1, 4)])
+        #expect(other.selection == .place(place(1, 4)) && b.states == [false, false, false, false] && !b.snapshotBypass && b.footswitch == 3)
+        #expect(b.value(k[0]) == k[0].min && b.controllers[k[0].id] == nil && b.controllers[k[1].id] == e.preset[at]!.controllers[k[1].id])
+        #expect(other.message == nil)
+        other.put(mine, at: place(0, 0))                        // FS3 is the first one's now
+        #expect(other.preset[place(0, 0)]?.model == m.id && other.preset[place(0, 0)]?.footswitch == nil && other.message?.text.contains("FS3") == true)
+        other.put(mine, at: place(1, 4))                        // in its own place it isn't
+        #expect(other.preset[place(1, 4)]?.footswitch == 3)
+
+        // the same name replaces; another's can't be taken
+        try again.add(e.preset[at]!, as: "MINE", snapshot: 0, firmware: e.firmware)
+        #expect(again.items.count == 2 && again.named("Mine")?.id == mine.id && again.named("Mine")?.block.states == [true, true, true, true])
+        #expect(throws: Favorites.Failure.self) { try again.rename(mine.id, to: "other") }
+        try again.rename(mine.id, to: "Lead")
+        try again.remove(again.named("Other")!.id)
+        #expect(Favorites(file: file, library: e.library).items.map(\.name) == ["Lead"])
+
+        // a file that can't be read isn't written over
+        try Data("junk".utf8).write(to: file)
+        let damaged = Favorites(file: file, library: e.library)
+        #expect(throws: Favorites.Failure.self) { try damaged.add(e.preset[at]!, as: "New", snapshot: 0, firmware: e.firmware) }
+        #expect(try Data(contentsOf: file) == Data("junk".utf8) && damaged.items.isEmpty)
+    }
+
+    /// The preset is stored with the switch off, so the knob goes with the value it has then.
+    @Test func aKnobOnAFootswitch() {
+        let e = newEditor(), at = place(0, 0), m = some(e, .delay), k = m.knobs.first { $0.id == "Mix" }!
+        func ends() -> [KnobValue] { if case .range(.fs2, let lo, let hi, _)? = e.preset[at]!.controllers[k.id] { [lo, hi] } else { [] } }
+        e.put(m, at: at)
+        e.selectSnapshot(1)
+        e.edit("") { $0.setSwitch(2, of: k, at: at, e.lib) }
+        #expect(ends() == [k.default, k.max] && e.preset[at]!.value(k) == k.default)
+        e.set(.number(0.25), of: k, at: at)
+        #expect(ends() == [.number(0.25), k.max] && e.preset[at]!.value(k) == .number(0.25) && e.message == nil)
+        e.edit("") { $0.setSwitchValue(.number(0.75), pressed: true, of: k, at: at) }
+        defer {
+            // the ninth thing on a switch doesn't go in
+            let knobs = e.lib.models.first { m in m.hasMono && m.knobs.filter { !$0.stereoOnly && e.preset.takesController($0, of: Preset.Block(m), e.lib) }.count > 8 }!
+            e.put(knobs, at: place(0, 1))
+            for k in knobs.knobs.filter({ !$0.stereoOnly && e.preset.takesController($0, of: Preset.Block(knobs), e.lib) }) { e.edit("") { $0.setSwitch(5, of: k, at: place(0, 1), e.lib) } }
+            #expect(e.preset.switchUses(5) == Preset.switchLimit && e.message?.text.contains("FS5") == true && e.preset.problems(e.lib).isEmpty)
+            #expect(throws: Never.self) { try e.preset.build(on: PresetBlob(syntheticBase()), e.lib) }
+            var over = e.preset
+            over[place(0, 0)]!.footswitch = 5
+            #expect(over.problems(e.lib).count == 1)
+            #expect(throws: PresetError.self) { try over.build(on: PresetBlob(syntheticBase()), e.lib) }
+        }
+        #expect(ends() == [.number(0.25), .number(0.75)] && e.preset[at]!.value(k) == .number(0.25))
+    }
+
+    /// One the unit's firmware doesn't have says so, and changes nothing.
+    @Test func aFavoriteOfAnotherBuild() throws {
+        let full = newEditor(), e = newEditor()
+        full.firmware = .full
+        full.put(full.lib.models.first { $0.addedBy == .full && $0.hasMono }!, at: place(0, 0))
+        let list = Favorites(library: e.library)
+        try list.add(full.preset[place(0, 0)]!, as: "Extra", snapshot: 0, firmware: .full)
+        e.put(list.items[0], at: place(0, 0))
+        #expect(e.preset.blocks.isEmpty && e.message != nil && !e.hasChanges)
     }
 
     @Test func everyGroupHasItsIcon() {
@@ -390,7 +474,7 @@ extension Windows { @MainActor @Suite(.serialized) struct MouseTests {
     }
 
     @Test func pickingAPlace() async throws {
-        let e = newEditor(), w = try await show(ChainView().environment(e), 880, 216)
+        let e = newEditor(), w = try await show(ChainView().environment(e).environment(AppController(editor: e, unit: UnitLibrary())), 880, 216)
         defer { w.close() }
         for p in [place(0, 3), place(1, 3), place(1, 0), place(0, 8)] {
             let x = 80 * (CGFloat(p.slot) + 1.5), y: CGFloat = p.path == 0 ? 62 : 158
@@ -448,6 +532,67 @@ extension Windows { @MainActor @Suite(.serialized) struct MouseTests {
         back[at]!.values[k.id] = sending[at]!.values[k.id]                      // the unit keeps 32 bits of it
         #expect(back == sending)
         print("unit: \(name) holds \(after[slot].bytes!.count) bytes, \(k.name) \(old) -> \(there); the other 127 as before; playing \(playing.map(PresetEntry.slot) ?? "?")")
+    }
+}
+
+/// A preset that puts the footswitches to work, stored on a made-up unit, or a real one with HX_SWITCH_SLOT=32C: a slot that
+/// is empty or holds a test preset. It isn't loaded. The colours are ones seen in a unit's presets.
+@MainActor @Suite struct SwitchTrial {
+    private static let name = "FS TEST"
+    private func trial(_ a: AppController, _ slot: Int) async throws {
+        try #require(a.unit.source == .unit && a.unit.state == .idle)
+        let before = a.unit.presets, playing = a.unit.loaded, e = a.editor
+        try #require(before[slot].bytes == nil || ["MAC APP TEST", Self.name].contains(before[slot].entry.name), "\(PresetEntry.slot(slot)) holds \(before[slot].entry.name)")
+        try #require(playing != slot, "the unit is playing it")
+        func model(_ g: ModelGroup, _ knob: String) -> EffectModel { e.lib.models.first { m in m.group == g && m.hasMono && !m.legacy && m.addedBy == nil && m.knobs.contains { $0.id == knob && $0.kind == .decimal } }! }
+        let drive = e.lib.models.first { $0.line6Name == "Scream 808" }!, delay = model(.delay, "Mix"), reverb = model(.reverb, "Mix")
+        func knob(_ m: EffectModel, _ id: String) -> Knob { m.knobs.first { $0.id == id }! }
+        e.new()
+        e.put(drive, at: place(0, 1)); e.put(delay, at: place(0, 4)); e.put(reverb, at: place(0, 6))
+        var p = e.preset
+        p.name = Self.name
+        func move(_ f: Int, _ m: EffectModel, _ id: String, _ at: Preset.Place, _ off: Double, _ on: Double) {
+            p.setSwitch(f, of: knob(m, id), at: at, e.lib)
+            p.setSwitchValue(.number(off), pressed: false, of: knob(m, id), at: at)
+            p.setSwitchValue(.number(on), pressed: true, of: knob(m, id), at: at)
+        }
+        p[place(0, 1)]!.footswitch = 1; p[place(0, 4)]!.footswitch = 3; p[place(0, 6)]!.footswitch = 4
+        move(2, delay, "Mix", place(0, 4), 0.125, 0.625)
+        move(4, drive, "Gain", place(0, 1), 0.25, 0.75)
+        move(5, reverb, "Mix", place(0, 6), 0.125, 0.75)
+        p.switches[0] = SwitchLook(label: "Red Drive", colour: 2)
+        p.switches[1] = SwitchLook(label: "Green Mix", colour: 6)
+        p.switches[2] = SwitchLook(label: "Blue Hold", colour: 8, momentary: true)
+        p.switches[4] = SwitchLook(label: "Violet Verb", colour: 9)
+        e.edit("") { [p] in $0 = p }
+        try #require(e.preset.problems(e.lib).isEmpty)
+        let sending = e.preset
+        try await a.send(to: slot, loads: false)
+        await a.unit.read()
+        try #require(a.unit.state == .idle)
+        let after = a.unit.presets
+        for (x, y) in zip(before, after) where x.id != slot { #expect(x == y, "\(x.entry.slot) changed") }
+        #expect(after[slot].entry.name == Self.name && a.unit.loaded == playing)
+        var back = try Preset.read(PresetBlob(after[slot].bytes!), name: Self.name, e.lib).preset
+        back.base = sending.base; back.unitSlot = sending.unitSlot
+        for p in back.places { for (k, v) in back[p]?.values ?? [:] { if let s = sending[p]?.values[k], Float(s.double) == Float(v.double) { back[p]!.values[k] = s } } }   // the unit keeps 32 bits
+        #expect(back == sending)
+        print("switches: \(PresetEntry.slot(slot)) had \(before[slot].bytes == nil ? "nothing" : before[slot].entry.name), holds \(Self.name): \(sending.blocks.map { e.lib[$0.model]!.name }); the other \(after.count - 1) as before; playing \(playing.map(PresetEntry.slot) ?? "?")")
+    }
+
+    @Test func onAMadeUpUnit() async throws {
+        let (a, u, folder) = try await start()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try await trial(a, 126)
+        #expect(u.problems == [])
+    }
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["HX_SWITCH_SLOT"] != nil)) func onARealUnit() async throws {
+        let name = ProcessInfo.processInfo.environment["HX_SWITCH_SLOT"]!, slot = try #require((0..<128).first { PresetEntry.slot($0) == name })
+        // what was there goes where the app keeps it
+        let kept = URL.applicationSupportDirectory.appending(path: "HX Preset Builder/Replaced Presets")
+        let a = AppController(editor: newEditor(), unit: UnitLibrary(), replacedFolder: kept)
+        await a.unit.read()
+        try await trial(a, slot)
     }
 }
 
@@ -556,8 +701,28 @@ extension Windows { @MainActor @Suite(.serialized) struct Pictures {
             ("empty", false, { a in a.new() }),
             ("live", true, { a in a.editor.put(a.editor.lib.models.first { $0.group == .amp }!, at: place(0, 5)) }),
             ("commands", true, { a in
-                a.showsCommands = true
+                a.tab = .commands
                 a.editor.edit("") { try $0.add(CommandExample.all[0]); try $0.setCommand(CommandKind[18], on: 0) }
+            }),
+            ("switches", true, { a in
+                a.editor.new(); a.tab = .switches
+                let e = a.editor, delay = e.lib.models.first { $0.group == .delay && $0.hasMono }!, amp = e.lib.models.first { $0.group == .amp }!
+                e.put(delay, at: place(0, 3)); e.put(amp, at: place(0, 1))
+                e.edit("") {
+                    $0[place(0, 3)]!.footswitch = 1
+                    $0.setSwitch(1, of: amp.knobs.first { $0.kind == .decimal }!, at: place(0, 1), e.lib)
+                    $0.setSwitch(1, of: delay.knobs.first { $0.id == "Mix" }!, at: place(0, 3), e.lib)
+                    $0.switches[0] = SwitchLook(label: "Solo", colour: 6)
+                    $0[place(0, 1)]!.footswitch = 4
+                }
+            }),
+            ("favorites", true, { a in
+                a.editor.new()
+                for (i, (g, name)) in [(ModelGroup.delay, "Slapback"), (.amp, "Clean for the verse"), (.reverb, nil)].enumerated() {
+                    let m = a.editor.lib.models.first { $0.group == g && $0.hasMono }!
+                    a.editor.put(m, at: place(0, i))
+                    try? a.favorites.add(a.editor.preset[place(0, i)]!, as: name ?? m.name, snapshot: 0, firmware: a.editor.firmware)
+                }
             }),
         ] as [(String, Bool, (AppController) -> Void)] {
             var a = AppController(editor: newEditor(), unit: UnitLibrary())
@@ -571,12 +736,21 @@ extension Windows { @MainActor @Suite(.serialized) struct Pictures {
             let w = NSWindow(contentRect: .init(x: 0, y: 0, width: 1320, height: 860), styleMask: [.titled, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
             w.isReleasedWhenClosed = false
             w.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
-            w.contentView = NSHostingView(rootView: MainView().environment(a).environment(a.editor).environment(a.unit))
+            w.contentView = NSHostingView(rootView: MainView(showsFavorites: name == "favorites").environment(a).environment(a.editor).environment(a.unit))
             w.setContentSize(.init(width: 1320, height: 860))
             w.orderFrontRegardless()
             try await Task.sleep(for: .seconds(2))
             let rep = NSBitmapImageRep(cgImage: try #require(picture(of: w)))
             try rep.representation(using: .png, properties: [:])!.write(to: dir.appending(path: "\(name).png"))
+            if name == "favorites" {
+                let s = NSWindow(contentRect: .init(x: 0, y: 0, width: 290, height: 190), styleMask: [.titled], backing: .buffered, defer: false)
+                s.isReleasedWhenClosed = false
+                s.contentView = NSHostingView(rootView: FavoriteForm(block: a.editor.preset.blocks[0], name: "slapback").environment(a).environment(a.editor))
+                s.orderFrontRegardless()
+                try await Task.sleep(for: .seconds(1))
+                try NSBitmapImageRep(cgImage: try #require(picture(of: s))).representation(using: .png, properties: [:])!.write(to: dir.appending(path: "favorite.png"))
+                s.close()
+            }
             if name == "notice" {
                 let s = NSWindow(contentRect: .init(x: 0, y: 0, width: 460, height: 360), styleMask: [.titled], backing: .buffered, defer: false)
                 s.isReleasedWhenClosed = false

@@ -6,7 +6,7 @@ import UniformTypeIdentifiers
 
 /// Opening, saving and quitting: what needs both the editor and the unit's presets, or a panel.
 @MainActor @Observable final class AppController {
-    let editor: Editor, unit: UnitLibrary, live: LiveEditing
+    let editor: Editor, unit: UnitLibrary, live: LiveEditing, favorites: Favorites
     /// Made when its window opens: it looks for the sign-in in the Keychain.
     @ObservationIgnored private(set) lazy var tones = ToneLibrary(unit: unit, folder: replacedFolder)
     /// The sidebar's row that is open in the editor.
@@ -16,16 +16,18 @@ import UniformTypeIdentifiers
     @ObservationIgnored var confirm: (AppController) -> Bool = { $0.askToSave() }
     /// The sheet for sending the preset to the unit.
     var showsSending = false
-    /// Command Center, in place of the chain.
-    var showsCommands = false
+    enum Tab { case blocks, switches, commands }
+    /// The chain, or what takes its place: the footswitches, or Command Center.
+    var tab = Tab.blocks
     @ObservationIgnored private let draftFile: URL?
     /// Where what was replaced on the unit is kept.
     @ObservationIgnored let replacedFolder: URL?
     @ObservationIgnored private var draftTask: Task<Void, Never>?
 
-    init(editor: Editor, unit: UnitLibrary, draftFile: URL? = nil, replacedFolder: URL? = nil) {
+    init(editor: Editor, unit: UnitLibrary, draftFile: URL? = nil, replacedFolder: URL? = nil, favoritesFile: URL? = nil) {
         self.editor = editor; self.unit = unit; self.draftFile = draftFile; self.replacedFolder = replacedFolder
         live = unit.liveEditing(editor)
+        favorites = Favorites(file: favoritesFile, library: editor.library)
         live.followed = { [weak self] slot in
             guard let self else { return }
             unit.nowPlaying(slot)
@@ -41,7 +43,7 @@ import UniformTypeIdentifiers
         let dir = URL.applicationSupportDirectory.appending(path: "HX Preset Builder")
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         return AppController(editor: Editor(catalog: try .bundled()), unit: UnitLibrary(), draftFile: dir.appending(path: "draft.json"),
-                             replacedFolder: dir.appending(path: "Replaced Presets"))
+                             replacedFolder: dir.appending(path: "Replaced Presets"), favoritesFile: dir.appending(path: "Favorites.json"))
     }
 
     // MARK: Presets

@@ -16,6 +16,7 @@ if [ -d Artwork ]; then                       # Tools/get_artwork.js
   cp Artwork/AppIcon.icns "$app/Contents/Resources/"
   mkdir "$app/Contents/Resources/Artwork"
   cp -R Artwork/models Artwork/models.json "$app/Contents/Resources/Artwork/"
+  if [ -f Artwork/logo.png ]; then cp Artwork/logo.png "$app/Contents/Resources/Artwork/"; fi
   icon="<key>CFBundleIconFile</key><string>AppIcon</string>"
 fi
 cat > "$app/Contents/Info.plist" <<P

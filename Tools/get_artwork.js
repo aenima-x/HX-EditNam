@@ -1,6 +1,6 @@
 // Puts HX Edit's pictures of the models, and its icon, in Artwork for make_app.sh to put in the app.
 //   node Tools/get_artwork.js FOLDER
-// FOLDER: catalog/HX_ModelCatalog.json, icons/models/*.png and app-icon/AppIcon.icns, taken out of HX Edit.
+// FOLDER: catalog/HX_ModelCatalog.json, icons/models/*.png, icons/ui/main/0015_212x43.png (the logo) and app-icon/AppIcon.icns, taken out of HX Edit.
 // They are Line 6's, not this repository's: Artwork is in .gitignore, and the app does without them.
 const fs = require("fs"), path = require("path");
 const from = process.argv[2], to = path.join(__dirname, "../Artwork");
@@ -28,5 +28,7 @@ fs.mkdirSync(path.join(to, "models"), { recursive: true });
 const files = new Set(Object.values(models));
 for (const f of files) fs.copyFileSync(path.join(from, "icons/models", f), path.join(to, "models", f));
 fs.copyFileSync(path.join(from, "app-icon/AppIcon.icns"), path.join(to, "AppIcon.icns"));
+const logo = path.join(from, "icons/ui/main/0015_212x43.png");
+if (fs.existsSync(logo)) fs.copyFileSync(logo, path.join(to, "logo.png"));
 fs.writeFileSync(path.join(to, "models.json"), JSON.stringify(models, null, 1));
 console.log(`${Object.keys(models).length} models, ${files.size} pictures. Without one: ${without.join(", ")}`);

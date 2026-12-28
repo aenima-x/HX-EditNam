@@ -46,13 +46,14 @@ struct ChainView: View {
     }
 }
 
-/// What is dragged onto a place: a block from another one, or a model from the browser.
+/// What is dragged onto a place: a block from another one, or a model or a favorite from the browser.
 enum Dragged {
-    case block(Preset.Place), model(String, stereo: Bool)
+    case block(Preset.Place), model(String, stereo: Bool), favorite(UUID)
     var text: String {
         switch self {
         case .block(let p): "hx-place:\(p.path):\(p.slot)"
         case .model(let id, let stereo): "hx-model:\(stereo ? 1 : 0):\(id)"
+        case .favorite(let id): "hx-favorite:0:\(id)"
         }
     }
     init?(_ s: String) {
@@ -63,15 +64,20 @@ enum Dragged {
             guard let slot = Int(f[2]), (0..<Preset.slots).contains(slot) else { return nil }
             self = .block(.init(path: n, slot: slot))
         case "hx-model": self = .model(f[2], stereo: n == 1)
+        case "hx-favorite":
+            guard let id = UUID(uuidString: f[2]) else { return nil }
+            self = .favorite(id)
         default: return nil
         }
     }
 }
 
 private struct PlaceView: View {
+    @Environment(AppController.self) private var app
     @Environment(Editor.self) private var editor
     let place: Preset.Place, width: CGFloat
     @State private var isTarget = false
+    @State private var isKeeping = false
 
     private var selected: Bool { editor.selection == .place(place) }
     private var taken: Bool { editor.preset[Preset.Place(path: 1 - place.path, slot: place.slot)] != nil }
@@ -82,6 +88,9 @@ private struct PlaceView: View {
                 block(b, m).frame(width: width, height: 76, alignment: .top).contentShape(.rect)
                     .onTapGesture { editor.selection = .place(place) }
                     .simultaneousGesture(TapGesture(count: 2).onEnded { editor.toggle(place) })
+                    .contextMenu { Button("Add to Favorites…", systemImage: "star") { isKeeping = true } }
+                    .popover(isPresented: $isKeeping, arrowEdge: .bottom) { FavoriteForm(block: b, name: m.name) }
+                    .accessibilityAction(named: "Add to Favorites") { isKeeping = true }
             } else {
                 Button { editor.selection = .place(place) } label: {
                     empty.frame(width: width, height: 76, alignment: .top).contentShape(.rect)
@@ -95,6 +104,9 @@ private struct PlaceView: View {
             case .model(let id, let stereo):
                 guard let m = editor.lib[id] else { return false }
                 editor.put(m, stereo: stereo, at: place)
+            case .favorite(let id):
+                guard let f = app.favorites.items.first(where: { $0.id == id }) else { return false }
+                editor.put(f, at: place)
             case nil: return false
             }
             return true

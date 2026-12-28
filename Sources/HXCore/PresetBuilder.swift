@@ -444,6 +444,7 @@ public struct PresetBuilder {
             }
             switches[f] = [.command(label: Self.commandLabels[c.type] ?? "Command")]
         }
+        if let (f, list) = switches.first(where: { $0.value.count > Preset.switchLimit }) { throw PresetError("Footswitch \(f) has \(list.count) blocks and knobs: at most \(Preset.switchLimit)") }
         for (f, list) in switches { try blob.replace([3, 8, f - 1], with: Self.encodeSwitch(list, f <= spec.switches.count ? spec.switches[f - 1] : SwitchLook())) }
         try blob.set([10, 8], to: knobs.count)
         // marks a snapshot in use: the unit plays an unmarked one with the current snapshot's block states

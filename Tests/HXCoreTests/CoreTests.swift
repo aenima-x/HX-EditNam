@@ -172,6 +172,41 @@ import Testing
         #expect(p.switches[1] == SwitchLook())
     }
 
+    @Test func footswitches() throws {
+        var (p, _) = try preset()
+        let wah = Preset.Place(path: 0, slot: 0), delay = Preset.Place(path: 0, slot: 1), m = lib[p[delay]!.model]!
+        let mix = m.knobs.first { $0.id == "Mix" }!, toggle = m.knobs.first { $0.kind == .toggle }
+        p.setSwitch(3, of: mix, at: delay, lib)
+        if let toggle { p.setSwitch(3, of: toggle, at: delay, lib) }
+        p[wah]!.footswitch = 3
+        p.switches[2] = SwitchLook(label: "Solo", colour: 6, momentary: true)
+        #expect(p.uses(ofSwitch: 3, lib).count == (toggle == nil ? 2 : 3) && p.uses(ofSwitch: 3, lib).first == SwitchUse(place: wah))
+        #expect(p.uses(ofSwitch: 2, lib).count == 2 && p.uses(ofSwitch: 1, lib).isEmpty)
+
+        // at the value it was read with, whichever of the two it is
+        p[delay]!.values["Mix"] = mix.maximum(stereo: false)
+        p.turn(.number(0.8), of: mix, at: delay, lib)
+        #expect(p[delay]!.controllers["Mix"] == .range(.fs3, min: mix.default, max: .number(0.8), cc: nil) && p[delay]!.value(mix) == .number(0.8))
+        p.setSwitchValue(.number(0.125), pressed: false, of: mix, at: delay)
+        #expect(p[delay]!.controllers["Mix"] == .range(.fs3, min: .number(0.125), max: .number(0.8), cc: nil) && p[delay]!.value(mix) == .number(0.8))
+        p.setSwitch(4, of: mix, at: delay, lib)                 // to another switch, with its two values
+        #expect(p[delay]!.controllers["Mix"] == .range(.fs4, min: .number(0.125), max: .number(0.8), cc: nil))
+        p.setSwitch(3, of: mix, at: delay, lib)
+        p.setSwitchValue(.number(0.75), pressed: true, of: mix, at: delay)
+
+        // there and back in the unit's form
+        let blob = try p.build(on: PresetBlob(syntheticBase()), lib), entries = try blob.body()[3]?[8]?[2]?.array ?? []
+        #expect(entries.count == p.uses(ofSwitch: 3, lib).count && Set(entries.compactMap { $0[10]?.int }).count == entries.count)
+        #expect(entries.allSatisfy { $0[12] == .bool(true) && $0[14]?.text == "Solo" && $0[15] == .bool(true) && $0[16] == .int(6) })
+        var back = try Preset.read(blob, name: p.name, lib).preset
+        back.base = nil
+        #expect(back == p)
+        for u in p.uses(ofSwitch: 3, lib) { p.remove(u) }
+        p.clearUnusedSwitches()
+        #expect(!p.usesSwitch(3) && p.switches[2] == SwitchLook())
+        #expect(SwitchLook.colours.count == 12 && SwitchLook.colours[2] == "Red" && SwitchLook.colours[6] == "Green")
+    }
+
     /// Commands whose settings are in section 2 alone, as some of Line 6's presets have them.
     @Test func keepsCommandsNobodyChanged() throws {
         var (p, _) = try preset()

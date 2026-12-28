@@ -166,10 +166,15 @@ private struct ControllerButton: View {
     private var form: some View {
         VStack(alignment: .leading, spacing: 12) {
             Picker("\(knob.name) moved by", selection: Binding { source } set: { s in
-                editor.edit("Change Controller") { $0.setController(s, of: knob, at: place, editor.lib) }
+                editor.edit("Change Controller") {
+                    if let f = s?.footswitch { $0.setSwitch(f, of: knob, at: place, editor.lib) } else { $0.setController(s, of: knob, at: place, editor.lib) }
+                }
             }) {
                 Text("Nothing (fixed)").tag(ControlSource?.none)
-                ForEach(ControlSource.allCases, id: \.self) { Text($0.label).tag(ControlSource?.some($0)) }
+                ForEach(ControlSource.allCases, id: \.self) { s in
+                    let command = s.footswitch.flatMap { editor.preset.command(on: $0 + 5) }
+                    Text(s.label + (command == nil ? "" : " – \(command!.kind?.name ?? "Command")")).tag(ControlSource?.some(s)).selectionDisabled(command != nil)
+                }
             }
             switch controller {
             case nil: EmptyView()
@@ -180,9 +185,14 @@ private struct ControllerButton: View {
                 }
                 Text("Pick a snapshot, then turn the knob to set its value there.").font(.caption).foregroundStyle(.secondary)
             case let .range(src, lo, hi, cc):
-                if knob.kind != .toggle {
-                    limit("From", lo) { .range(src, min: $0, max: hi, cc: cc) }
-                    limit("To", hi) { .range(src, min: lo, max: $0, cc: cc) }
+                if src.footswitch != nil {
+                    if knob.kind == .toggle { Text("\(knob.text(lo)) with the switch off, \(knob.text(hi)) with it on").foregroundStyle(.secondary) } else {
+                        RangeSlider(title: "Off", knob: knob, stereo: block.stereo, value: lo) { v in editor.edit("Change Controller") { $0.setSwitchValue(v, pressed: false, of: knob, at: place) } }
+                        RangeSlider(title: "On", knob: knob, stereo: block.stereo, value: hi) { v in editor.edit("Change Controller") { $0.setSwitchValue(v, pressed: true, of: knob, at: place) } }
+                    }
+                } else if knob.kind != .toggle {
+                    RangeSlider(title: "From", knob: knob, stereo: block.stereo, value: lo) { set(.range(src, min: $0, max: hi, cc: cc)) }
+                    RangeSlider(title: "To", knob: knob, stereo: block.stereo, value: hi) { set(.range(src, min: lo, max: $0, cc: cc)) }
                 }
                 if src == .midi {
                     Picker("CC number", selection: Binding { cc ?? 1 } set: { set(.range(src, min: lo, max: hi, cc: $0)) }) {
@@ -190,17 +200,6 @@ private struct ControllerButton: View {
                     }
                 }
             }
-        }
-    }
-    private func limit(_ name: String, _ v: KnobValue, _ new: @escaping (KnobValue) -> Preset.Controller) -> some View {
-        let lo = knob.min.double, hi = max(lo + 0.0001, knob.maximum(stereo: block.stereo).double)
-        return HStack {
-            Text(name).frame(width: 38, alignment: .leading)
-            Slider(value: Binding { min(hi, max(lo, v.double)) } set: { set(new(.number(knob.kind == .whole ? $0.rounded() : $0))) }, in: lo...hi) {
-                if $0 { editor.beginDrag() } else { editor.endDrag("Change Controller") }
-            }
-            .labelsHidden().accessibilityLabel(name)
-            Text(knob.text(v)).font(.callout.monospacedDigit()).frame(width: 70, alignment: .trailing)
         }
     }
     private func set(_ c: Preset.Controller) { editor.edit("Change Controller") { $0[place]?.controllers[knob.id] = c } }

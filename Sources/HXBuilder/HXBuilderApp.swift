@@ -99,10 +99,12 @@ struct MenuCommands: Commands {
             Button("Show Replaced Presets") { app.showReplaced() }
         }
         CommandGroup(before: .sidebar) {
-            Toggle("Command Center", isOn: Bindable(app).showsCommands).keyboardShortcut("k")
+            Toggle("Footswitches", isOn: shows(.switches)).keyboardShortcut("k", modifiers: [.command, .shift])
+            Toggle("Command Center", isOn: shows(.commands)).keyboardShortcut("k")
             Toggle("Real Gear Names", isOn: Bindable(editor).realNames)
         }
     }
+    private func shows(_ t: AppController.Tab) -> Binding<Bool> { Binding { app.tab == t } set: { app.tab = $0 ? t : .blocks } }
     private func shift(_ n: Int) {
         guard let p = editor.selectedPlace, (0..<Preset.slots).contains(p.slot + n) else { return }
         editor.move(p, to: .init(path: p.path, slot: p.slot + n))

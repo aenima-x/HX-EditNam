@@ -6,6 +6,8 @@ struct MainView: View {
     @Environment(Editor.self) private var editor
     @Environment(\.undoManager) private var undoManager
     @AppStorage("showModels") private var showModels = true
+    /// What the models' list starts with.
+    var showsFavorites = false
 
     var body: some View {
         NavigationSplitView {
@@ -16,20 +18,31 @@ struct MainView: View {
                     if app.live.isOn || app.live.problem != nil { LiveBar() }
                     if !editor.notKept.isEmpty { NotKeptNotice(items: editor.notKept, isStored: editor.preset.base != nil) }
                     SnapshotBar()
-                    if app.showsCommands { CommandCenterView() } else {
+                    switch app.tab {
+                    case .blocks:
                         ChainView().panel()
                         SelectionEditor()
+                    case .switches: SwitchesView()
+                    case .commands: CommandCenterView()
                     }
                 }
                 .padding(14)
             }
             .frame(minWidth: 740)
             .overlay(alignment: .bottom) { MessageView() }
-            .inspector(isPresented: $showModels) { ModelBrowser().inspectorColumnWidth(min: 230, ideal: 260, max: 340) }
+            .inspector(isPresented: $showModels) { ModelBrowser(showsFavorites: showsFavorites).inspectorColumnWidth(min: 230, ideal: 260, max: 340) }
         }
         .navigationTitle(editor.preset.name.isEmpty ? "New Preset" : editor.preset.name)
         .navigationSubtitle(subtitle)
         .toolbar {
+            if let logo = Artwork.shared.logo {
+                // not a button: without the glass that macOS 26 puts behind one
+                if #available(macOS 26, *) {
+                    ToolbarItem { LogoView(image: logo) }.sharedBackgroundVisibility(.hidden)
+                } else {
+                    ToolbarItem { LogoView(image: logo) }
+                }
+            }
             ToolbarItem {
                 Toggle("Live", systemImage: "bolt.fill", isOn: Binding { app.live.isOn } set: { _ in Task { await app.toggleLive() } })
                     .help("Edit the preset the unit plays, as it plays").disabled(!app.canGoLive)
@@ -52,6 +65,13 @@ struct MainView: View {
             if case .file(let n) = app.unit.source { "\(PresetSidebar.slot(row)), from \(n)" } else { "\(PresetSidebar.slot(row)), from the unit" }
         } ?? app.file?.lastPathComponent
         return [from, editor.hasChanges ? "Edited" : nil].compactMap { $0 }.joined(separator: " — ")
+    }
+}
+
+private struct LogoView: View {
+    let image: NSImage
+    var body: some View {
+        Image(nsImage: image).resizable().interpolation(.high).scaledToFit().frame(width: 110).padding(.horizontal, 6).accessibilityLabel("Line 6")
     }
 }
 
@@ -142,11 +162,12 @@ private struct SnapshotBar: View {
                     .font(.headline).frame(maxWidth: 220)
                 Spacer(minLength: 0)
                 let commands = p.commands.filter { $0.type != 0 }.count
-                Picker("Show", selection: Bindable(app).showsCommands) {
-                    Text("Blocks").tag(false)
-                    Text(commands > 0 ? "Commands (\(commands))" : "Commands").tag(true)
+                Picker("Show", selection: Bindable(app).tab) {
+                    Text("Blocks").tag(AppController.Tab.blocks)
+                    Text("Footswitches").tag(AppController.Tab.switches)
+                    Text(commands > 0 ? "Commands (\(commands))" : "Commands").tag(AppController.Tab.commands)
                 }
-                .pickerStyle(.segmented).labelsHidden().fixedSize().help("The chain, or Command Center")
+                .pickerStyle(.segmented).labelsHidden().fixedSize().help("The chain, what the footswitches do, or Command Center")
                 Spacer(minLength: 0)
                 dsp
             }

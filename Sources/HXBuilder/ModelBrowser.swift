@@ -3,13 +3,23 @@ import SwiftUI
 
 struct ModelBrowser: View {
     enum Channel: String, CaseIterable { case all = "All", mono = "Mono", stereo = "Stereo", legacy = "Legacy" }
+    @Environment(AppController.self) private var app
     @Environment(Editor.self) private var editor
+    @State var showsFavorites = false
     @State private var group = ModelGroup.distortion
     @State private var channel = Channel.all
     @State private var search = ""
 
+    private var query: String { search.trimmingCharacters(in: .whitespaces) }
+    private var onlyFavorites: Bool { showsFavorites && query.isEmpty }
+    private var favorites: [Favorites.Item] {
+        let q = query
+        if q.isEmpty { return showsFavorites ? app.favorites.items : [] }
+        return app.favorites.items.filter { i in [i.name, editor.lib[i.block.model]?.name ?? ""].contains { $0.localizedCaseInsensitiveContains(q) } }
+    }
     private var models: [EffectModel] {
-        let q = search.trimmingCharacters(in: .whitespaces)
+        let q = query
+        if onlyFavorites { return [] }
         let found = editor.lib.models.filter { m in
             let fits = switch channel {
             case .all: true
@@ -25,10 +35,21 @@ struct ModelBrowser: View {
     var body: some View {
         VStack(spacing: 10) {
             TextField("Search all models", text: $search).textFieldStyle(.roundedBorder)
+            Button { showsFavorites = true; search = "" } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "star.fill").font(.system(size: 12, weight: .medium)).foregroundStyle(.yellow).frame(width: 18)
+                    Text("Favorites").font(.callout)
+                    Spacer(minLength: 0)
+                    if !app.favorites.items.isEmpty { Text("\(app.favorites.items.count)").font(.caption.monospacedDigit()).foregroundStyle(.secondary) }
+                }
+                .padding(.horizontal, 6).padding(.vertical, 4)
+                .background(onlyFavorites ? .yellow.opacity(0.22) : .clear, in: .rect(cornerRadius: 6)).contentShape(.rect)
+            }
+            .buttonStyle(.plain).accessibilityAddTraits(onlyFavorites ? .isSelected : [])
             LazyVGrid(columns: [GridItem(.flexible(), spacing: 4), GridItem(.flexible(), spacing: 4)], spacing: 3) {
                 ForEach(ModelGroup.allCases.filter { g in editor.lib.models.contains { $0.group == g } }, id: \.self) { g in
-                    let on = search.isEmpty && g == group
-                    Button { group = g; search = "" } label: {
+                    let on = search.isEmpty && !showsFavorites && g == group
+                    Button { group = g; showsFavorites = false; search = "" } label: {
                         HStack(spacing: 6) {
                             GroupIcon(group: g, size: 12).frame(width: 18)
                             Text(g.rawValue).font(.callout).lineLimit(1)
@@ -40,13 +61,19 @@ struct ModelBrowser: View {
                     .buttonStyle(.plain).accessibilityAddTraits(on ? .isSelected : [])
                 }
             }
-            Picker("Models", selection: $channel) { ForEach(Channel.allCases, id: \.self) { Text($0.rawValue).tag($0) } }
-                .pickerStyle(.segmented).labelsHidden()
+            if !onlyFavorites { Picker("Models", selection: $channel) { ForEach(Channel.allCases, id: \.self) { Text($0.rawValue).tag($0) } }
+                .pickerStyle(.segmented).labelsHidden() }
             Divider()
             ScrollView {
                 LazyVStack(spacing: 0) {
+                    ForEach(favorites) { FavoriteRow(item: $0) }
                     ForEach(models) { row($0) }
-                    if models.isEmpty { Text("No models match.").foregroundStyle(.secondary).padding(.top, 30) }
+                    if onlyFavorites {
+                        if favorites.isEmpty {
+                            Text("Right-click a block in the chain to keep it here with its settings.")
+                                .foregroundStyle(.secondary).multilineTextAlignment(.center).padding(.top, 30).padding(.horizontal, 10)
+                        }
+                    } else if models.isEmpty, favorites.isEmpty { Text("No models match.").foregroundStyle(.secondary).padding(.top, 30) }
                 }
             }
         }

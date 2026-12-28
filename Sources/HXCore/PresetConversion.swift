@@ -22,6 +22,7 @@ extension Preset {
             }
             if used { out.append("Footswitch \(f) has a block or knob and a Command Center command: a command needs a switch of its own.") }
         }
+        if let f = overfullSwitch { out.append("Footswitch \(f) has \(switchUses(f)) blocks and knobs: the unit takes at most \(Self.switchLimit) on one.") }
         if commands.filter({ $0.type != 0 }).count > Self.commandLimit { out.append("The unit takes at most \(Self.commandLimit) commands per preset.") }
         if name.utf8.count > Self.nameLimit { out.append("The preset's name can be at most \(Self.nameLimit) characters.") }
         return out

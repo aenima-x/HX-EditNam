@@ -41,6 +41,7 @@ runs: a preset for another build can lock it up.
 | `Catalog`, `ModelLibrary` | The models and knobs of each firmware build |
 | `Preset`, `PresetRules`, `PresetConversion` | The preset being edited, its files, the unit's limits, and to and from the unit's form |
 | `CommandCenter` | The commands of footswitches, pedals and snapshots, and their rules |
+| `Switches` | What the footswitches do, and their colours |
 | `HelixPreset` | HX Edit's `.hlx` files, both ways |
 | `NAMCapture` | A NAM A2 Lite capture as an IR slot's samples (`web/nam2ir-core.js`) |
 | `KnobFormat` | Knob values as the unit shows them |
@@ -53,6 +54,7 @@ runs: a preset for another build can lock it up.
 | `HXBuilder/Editor` | The preset being edited, with undo |
 | `HXBuilder/UnitLibrary` | The sidebar's presets: the unit's, read all at once, or a backup's |
 | `HXBuilder/AppController` | Opening, saving, backing up, and the draft kept between launches |
+| `HXBuilder/Favorites` | Blocks kept with their settings, in a file on the Mac |
 | `HXBuilder/Tone3000`, `ToneWindow` | TONE3000's sign-in and tones, and its window |
 | `HXBuilder/*View`, `BlockEditor`, `ModelBrowser` | The window, and the sheet for sending (`SendView`) |
 
@@ -72,6 +74,16 @@ Unit > Send to Unit (⌘U). In this order, and nothing is written if a step fail
    still differs is never loaded, as it could freeze the unit.
 5. If asked, the unit loads it.
 
+## Favorites
+
+Right-click a block in the chain to keep it under a name. Favorites, over the models' groups, puts it in any preset: the model,
+its knobs as they are in the current snapshot, whether it's on, and its footswitch, MIDI CC and pedals. What the other
+snapshots have isn't kept, and a footswitch the preset already uses is left out. A favorite is a copy: changing it, or the
+block it came from, changes nothing else. A knob that picks an IR slot keeps the slot's number, whatever the slot holds later.
+
+They are in `~/Library/Application Support/HX Preset Builder/Favorites.json`. The unit has favorites of its own, which HX Edit
+shows: the app doesn't read or change those.
+
 ## Live editing
 
 Unit > Live Editing (⌘L), as in the page's `live.js`: the editor opens the preset the unit plays, and one session stays
@@ -87,6 +99,17 @@ else waits for Apply, which stores the preset in its slot and loads it again. No
   notification 8, then 4. In between it can give the new preset's bytes with the old slot's number.
 
 `HX_LIVE_SLOT=32C` tests it on a real unit, on a slot that holds the preset `HX_SEND_SLOT` stores. (First done 2026-12-27.)
+
+## Footswitches
+
+The Footswitches tab (⇧⌘K): what each switch does (blocks on and off, knobs between two values), its label, its colour, and
+whether it's latching or momentary. A block's on/off can be on one switch, a knob on one controller, and a switch takes 8 of
+them (HX Edit's guide).
+
+- A knob on a switch is always at one of its two values: so were all 11 in a unit's presets. A new one goes from the value it
+  has to the farther end, and turning the knob changes the value it is at.
+- A colour is stored as its place in HX Edit's list (`HelixControls.json`, `footswitchLED`). The unit's presets have 2-9, and
+  agree with it; White, Pink and Off haven't been seen in one.
 
 ## Command Center
 
@@ -156,6 +179,7 @@ HX_BACKUP=~/Documents/presets-backup.json swift test --filter RealPresetTests
 ```
 
 `HX_SEND_SLOT=32C` stores ONE preset on a real unit, in a slot that has to be empty, and checks that nothing else changed.
+`HX_SWITCH_SLOT=32C` does the same with a preset that uses the footswitches ("FS TEST"), in a slot that is empty or holds a test preset.
 Back the unit up first. (First done 2026-12-27, on a unit with the NAM + Amps firmware.)
 
 `HX_UNIT=1` also reads a unit on USB, and `HX_PICTURES=folder` saves pictures of the window. The app's tests show small

@@ -44,7 +44,8 @@ t --filter ToneTests & t --filter HXBuilderTests --skip ToneTests & wait
 The user's HX Effects runs the **NAM + Amps** firmware (`Firmware.amps`). The unit can't report its build, and a preset made
 for another one can lock it up.
 
-- Ask before anything that writes to it or loads a preset, each time: presets, IR slots, `HX_SEND_SLOT`, `HX_LIVE_SLOT`.
+- Ask before anything that writes to it or loads a preset, each time: presets, IR slots, `HX_SEND_SLOT`, `HX_LIVE_SLOT`,
+  `HX_SWITCH_SLOT`.
   Slot 32C is the one used for tests so far. Back up first.
 - Reading is fine (`hxfx list`, `HX_UNIT=1`), with HX Edit closed. Opening the app reads the unit by itself.
 - Never cut a USB session short: it can jam the unit's USB or damage a slot. Sessions run one at a time, with 1.5 s between.
@@ -66,4 +67,5 @@ The project is GPL-3.0-or-later and derives from the original: keep the credits 
 Update this list as things get tested.
 
 - Opening in HX Edit an `.hlx` exported by the app.
+- Playing a preset with footswitches set in the app: "FS TEST" is stored in 32C and reads back right, but nobody has pressed them.
 - Command Center kinds the app marks "Not checked on a unit yet" (`CommandKind.isChecked`).
