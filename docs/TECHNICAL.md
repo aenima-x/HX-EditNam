@@ -20,11 +20,14 @@ Tools/make_app.sh        # builds build/HX-Effects Editor.app
 
 ```bash
 Tools/make_release.sh          # a zip for Apple and Intel Macs, in build/release
-git tag -a v1.0.0 -m "HX-Effects Editor 1.0.0" && git push origin main v1.0.0
-gh release create v1.0.0 build/release/HX-Effects-Editor-1.0.0.zip --title "HX-Effects Editor 1.0.0" --notes-file notes.md
+git tag -a v1.0.1 -m "HX-Effects Editor 1.0.1" && git push origin main v1.0.1
+gh release create v1.0.1 build/release/HX-Effects-Editor-1.0.1.zip --title "HX-Effects Editor 1.0.1" --notes-file notes.md
 ```
 
 The app is signed without an Apple Developer account, so a Mac that downloads it asks once before opening it.
+
+On an Apple chip it never opens with Rosetta (`LSRequiresNativeExecution`): macOS 27 warns about whatever does, as macOS 28 won't open
+it. Running the Intel half by hand to try it (`arch -x86_64`) brings that warning up too.
 
 ## The original project
 

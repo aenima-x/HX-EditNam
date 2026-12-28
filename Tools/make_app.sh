@@ -39,6 +39,7 @@ $icon
 <key>LSMinimumSystemVersion</key><string>15.0</string>
 <key>LSApplicationCategoryType</key><string>public.app-category.music</string>
 <key>NSHighResolutionCapable</key><true/>
+<key>LSRequiresNativeExecution</key><true/>
 <key>CFBundleDocumentTypes</key><array><dict>
 <key>CFBundleTypeName</key><string>HX Edit Preset</string>
 <key>CFBundleTypeExtensions</key><array><string>hlx</string></array>
