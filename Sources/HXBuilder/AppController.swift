@@ -37,6 +37,7 @@ import UniformTypeIdentifiers
         }
     }
     static func standard() throws -> AppController {
+        // the app's first name, as in the Keychain: what is there stays found
         let dir = URL.applicationSupportDirectory.appending(path: "HX Preset Builder")
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         return AppController(editor: Editor(catalog: try .bundled()), unit: UnitLibrary(), draftFile: dir.appending(path: "draft.json"),

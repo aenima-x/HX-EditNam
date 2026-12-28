@@ -52,9 +52,9 @@ private struct BlockEditor: View {
     }
 
     private var header: some View {
-        HStack(spacing: 10) {
-            ModelIcon(model: model, size: 52, symbolSize: 24).frame(width: 60, height: 60)
-                .overlay { RoundedRectangle(cornerRadius: 9).strokeBorder(model.group.color, lineWidth: 2) }
+        HStack(spacing: 14) {
+            ModelIcon(model: model, size: 88, symbolSize: 40).frame(width: 96, height: 96)
+                .overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(model.group.color, lineWidth: 2) }
             VStack(alignment: .leading, spacing: 2) {
                 Text(model.name).font(.title3.weight(.semibold))
                 Text(details).font(.caption).foregroundStyle(.secondary)

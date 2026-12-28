@@ -5,7 +5,7 @@ import SwiftUI
     @NSApplicationDelegateAdaptor private var delegate: AppDelegate
 
     var body: some Scene {
-        Window("HX Preset Builder", id: "main") {
+        Window("HX-Nam Editor", id: "main") {
             if let app = delegate.app { MainView().environment(app).environment(app.editor).environment(app.unit) } else {
                 ContentUnavailableView("The app's model data is missing", systemImage: "exclamationmark.triangle", description: Text("Install the app again."))
             }

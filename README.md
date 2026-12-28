@@ -1,4 +1,4 @@
-# HX Effects preset builder for Mac
+# HX-Nam Editor: HX Effects presets on the Mac
 
 A native version of the web preset builder of
 [hx-effects-nam-lite](https://github.com/scottlynn73/hx-effects-nam-lite), for an HX Effects with
@@ -6,7 +6,7 @@ or without its firmware: an app that reads the unit's presets over USB, edits th
 tool (`hxfx`) that only reads. Presets are also saved to files, which the web page opens.
 
 ```bash
-Tools/make_app.sh        # builds build/HX Preset Builder.app
+Tools/make_app.sh        # builds build/HX-Nam Editor.app
 ```
 
 The app shows HX Edit's pictures of the models, and has its icon, when `Artwork` has them:

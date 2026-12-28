@@ -1,10 +1,10 @@
 #!/bin/bash
-# Builds "HX Preset Builder.app" into build (or the folder given). Signed for this Mac only.
+# Builds "HX-Nam Editor.app" into build (or the folder given). Signed for this Mac only.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}"
 out="${1:-build}"
-app="$out/HX Preset Builder.app"
+app="$out/HX-Nam Editor.app"
 swift build -c release --product HXBuilder
 bin="$(swift build -c release --show-bin-path)"
 rm -rf "$app"
@@ -22,7 +22,7 @@ cat > "$app/Contents/Info.plist" <<P
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
-<key>CFBundleName</key><string>HX Preset Builder</string>
+<key>CFBundleName</key><string>HX-Nam Editor</string>
 <key>CFBundleExecutable</key><string>HXBuilder</string>
 <key>CFBundleIdentifier</key><string>hx-effects-nam-lite.preset-builder</string>
 $icon

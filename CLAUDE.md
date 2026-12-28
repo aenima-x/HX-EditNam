@@ -14,7 +14,7 @@ Xcode's toolchain isn't the default one here, so every `swift` command needs thi
 export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
 swift build --build-tests
 swift test --skip-build --filter CaptureTests      # one suite
-Tools/make_app.sh                                  # build/HX Preset Builder.app
+Tools/make_app.sh                                  # build/HX-Nam Editor.app
 ```
 
 The whole suite takes about a minute when its parts run side by side:
