@@ -41,8 +41,19 @@ Then plug your pedal in by USB, open the app, and your presets are there. Turn a
 
 1. Download the `.zip` from the [latest release](https://github.com/aenima-x/HX-EditNam/releases/latest), and open it.
 2. Drag **HX-Effects Editor** to your Applications folder.
-3. Open it. The first time, your Mac says it can't check who made it, because the app isn't registered with Apple. Click **Done**, go to
-   **System Settings > Privacy & Security**, scroll down, and click **Open Anyway**. It's only this once.
+3. Open it. **Your Mac will block it the first time.** That's expected: see below.
+
+> **"HX-Effects Editor" Not Opened: Apple could not verify it is free of malware**
+>
+> Your Mac shows this for any downloaded app that isn't registered with Apple, which costs money every year. It doesn't mean that
+> something bad was found. To open it:
+>
+> 1. Click **Done**. Don't click **Move to Trash**: that deletes the app.
+> 2. Go to **System Settings > Privacy & Security**, and scroll down to **Security**.
+> 3. Next to the message about HX-Effects Editor, click **Open Anyway**, and confirm with your password or Touch ID.
+>
+> No button there? Try to open the app again, and go back: it only shows for a while after you try. You do this once for each version
+> you download. Only do it with a copy downloaded from this page.
 
 ## Getting started
 
