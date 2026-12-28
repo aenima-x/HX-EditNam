@@ -94,7 +94,9 @@ import Observation
     func model(at p: Place) -> EffectModel? { preset[p].flatMap { lib[$0.model] } }
 
     func put(_ m: EffectModel, stereo: Bool = false, at p: Place) {
-        edit("Add \(m.name)") { try $0.place(Preset.Block(m, stereo: stereo), at: p, lib) }
+        var b = Preset.Block(m, stereo: stereo)
+        b.snapshotBypass = false                                // the same in every snapshot, until the person says otherwise
+        edit("Add \(m.name)") { try $0.place(b, at: p, lib) }
         if preset[p]?.model == m.id { selection = .place(p) }
     }
     func move(_ from: Place, to: Place) {

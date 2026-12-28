@@ -63,6 +63,19 @@ private func place(_ path: Int, _ slot: Int) -> Preset.Place { .init(path: path,
         #expect(!e.hasChanges)
     }
 
+    @Test func snapshotsLeaveANewBlockAlone() throws {
+        let e = newEditor(), at = place(0, 0)
+        e.put(some(e, .delay), at: at)
+        #expect(e.preset[at]?.snapshotBypass == false)
+        e.toggle(at)
+        #expect(e.preset[at]?.states == [false, false, false, false])
+        let stored = try Preset.read(e.preset.build(on: PresetBlob(syntheticBase()), e.lib), name: "", e.lib).preset[at]
+        #expect(stored?.snapshotBypass == false && stored?.states == [false, false, false, false])
+        e.edit("") { $0.setSnapshotBypass(true, at: at) }
+        e.toggle(at)
+        #expect(e.preset[at]?.states == [true, false, false, false])
+    }
+
     @Test func pasteLeavesTheSwitchesBehind() {
         let e = newEditor()
         e.put(some(e, .reverb), at: place(0, 0))

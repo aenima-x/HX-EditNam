@@ -9,10 +9,6 @@ tool (`hxfx`) that only reads. Presets are also saved to files, which the web pa
 Tools/make_app.sh        # builds build/HX-Nam Editor.app
 ```
 
-The app shows HX Edit's pictures of the models, and has its icon, when `Artwork` has them:
-`node Tools/get_artwork.js FOLDER` fills it from a folder of files taken out of HX Edit. They are Line 6's, so they
-aren't in the repository, and an app built with them isn't for giving away. Without them it shows a symbol for each group.
-
 ## The original project
 
 `hx-effects-nam-lite/` is a clone of the original, left out of this repository. The app builds and runs without it; the tests
