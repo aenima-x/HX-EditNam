@@ -17,7 +17,7 @@ let catalog = try! Catalog.bundled()
     return e
 }
 @MainActor private var keep: [UndoManager] = []
-private func place(_ path: Int, _ slot: Int) -> Preset.Place { .init(path: path, slot: slot) }
+func place(_ path: Int, _ slot: Int) -> Preset.Place { .init(path: path, slot: slot) }
 
 @MainActor @Suite struct EditorTests {
     private func step(_ e: Editor, _ work: () -> Void) { e.undoManager!.beginUndoGrouping(); work(); e.undoManager!.endUndoGrouping() }
@@ -1090,15 +1090,17 @@ extension Windows { @MainActor @Suite(.serialized) struct MouseTests {
     }
 }
 
+/// Drawing the view into a bitmap leaves out lists and materials. A process may take a picture of its own windows,
+/// but Swift no longer offers the call.
+/// `sharp`: at the screen's own resolution, which has two pixels a point.
+@MainActor func picture(of w: NSWindow, sharp: Bool = false) -> CGImage? {
+    typealias Call = @convention(c) (CGRect, UInt32, UInt32, UInt32) -> Unmanaged<CGImage>?
+    guard let f = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CGWindowListCreateImage") else { return nil }
+    return unsafeBitCast(f, to: Call.self)(.null, 8, UInt32(w.windowNumber), sharp ? 1 | 8 : 1 | 16)?.takeRetainedValue()
+}
+
 /// Pictures of the window, which shows for a moment: HX_PICTURES=folder, with HX_BACKUP for real presets.
 extension Windows { @MainActor @Suite(.serialized) struct Pictures {
-    /// Drawing the view into a bitmap leaves out lists and materials. A process may take a picture of its own windows,
-    /// but Swift no longer offers the call.
-    private func picture(of w: NSWindow) -> CGImage? {
-        typealias Call = @convention(c) (CGRect, UInt32, UInt32, UInt32) -> Unmanaged<CGImage>?
-        guard let f = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CGWindowListCreateImage") else { return nil }
-        return unsafeBitCast(f, to: Call.self)(.null, 8, UInt32(w.windowNumber), 1 | 16)?.takeRetainedValue()
-    }
     private nonisolated static let env = ProcessInfo.processInfo.environment
 
     @Test(.enabled(if: env["HX_PICTURES"] != nil)) func draw() async throws {

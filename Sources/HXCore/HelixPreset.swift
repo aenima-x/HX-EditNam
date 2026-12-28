@@ -1,7 +1,7 @@
 import Foundation
 
 // HX Edit's preset files (.hlx). There is no description of them from Line 6: the names here are what 44 presets saved on
-// an HX Effects, and some 2,000 from its bigger siblings, have in them (README.md).
+// an HX Effects, and some 2,000 from its bigger siblings, have in them (docs/TECHNICAL.md).
 
 /// Any JSON value.
 enum JSON: Codable, Equatable {

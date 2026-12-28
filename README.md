@@ -1,266 +1,254 @@
-# HX-Effects Editor: HX Effects presets on the Mac
+# HX-Effects Editor
 
-A native version of the web preset builder of
-[hx-effects-nam-lite](https://github.com/scottlynn73/hx-effects-nam-lite), for an HX Effects with
-or without its firmware: an app that reads the unit's presets over USB, edits them and stores them back, and a command line
-tool (`hxfx`) that only reads. Presets are also saved to files, which the web page opens.
+**A Mac app to build, tweak and organize the presets of your Line 6 HX Effects.**
 
-```bash
-Tools/make_app.sh        # builds build/HX-Effects Editor.app
-```
+Plug your pedal in by USB, open the app, and your presets are there. Turn a knob on the screen and you hear it right away.
 
-## The original project
+![The editor, with a preset open](docs/images/editor.png)
 
-`hx-effects-nam-lite/` is a clone of the original, left out of this repository. The app builds and runs without it; the tests
-run its code to compare, and `Tools/make_catalog_json.js` reads its model lists. Paths in this file and in the code that start
-with `web/`, `tools/` or `docs/` are in it.
+- [What you need](#what-you-need)
+- [Getting started](#getting-started)
+- [Building your sound](#building-your-sound)
+- [Snapshots](#snapshots)
+- [Footswitches](#footswitches)
+- [Organizing your presets](#organizing-your-presets)
+- [Starting a new preset](#starting-a-new-preset)
+- [Favorites](#favorites)
+- [Amp captures (NAM)](#amp-captures-nam)
+- [Captures from TONE3000](#captures-from-tone3000)
+- [Your own captures and IRs](#your-own-captures-and-irs)
+- [Command Center](#command-center)
+- [Input and output levels](#input-and-output-levels)
+- [Backups, and undoing mistakes](#backups-and-undoing-mistakes)
+- [Shortcuts](#shortcuts)
+- [Questions](#questions)
 
-```bash
-git clone https://github.com/scottlynn73/hx-effects-nam-lite.git      # once, from this folder
-```
+## What you need
 
-Last checked against `802435f` (2026-12-27). To take in an update:
+- A **Line 6 HX Effects**. Only that one: the app won't touch an HX Stomp, a Helix or any other pedal.
+- A Mac with **macOS 15** or later, and a USB cable.
+- **HX Edit closed.** Only one of the two can talk to the pedal at a time.
 
-```bash
-git -C hx-effects-nam-lite pull
-# what changed in the files this app follows
-git -C hx-effects-nam-lite diff 802435f -- tools/preset-builder tools/audition web/flasher.js web/nam2ir-core.js docs/hxedit-preset-format.md
-node Tools/make_catalog_json.js      # new models, knobs, names or DSP costs
-swift test                           # fails where the app and the page no longer agree
-```
+There is no ready-made download yet. For now the app has to be built on your Mac: the steps are in the
+[technical notes](docs/TECHNICAL.md), and a friend who knows their way around Xcode can do it in a few minutes.
 
-Then put the new commit in this section. A new firmware build, or one whose models changed, also has to be the one the unit
-runs: a preset for another build can lock it up.
+## Getting started
 
-## The code
+1. Quit HX Edit, plug the pedal in and turn it on.
+2. Open HX-Effects Editor. It reads all your presets, and opens the one you're playing.
+3. The first time, it asks **which firmware your pedal has**. If you never installed anything special, it's the first one,
+   Line 6's own.
 
-| File | What it does |
-|---|---|
-| `MessagePack`, `PresetBlob` | The unit's msgpack dialect, and changing a stored preset's bytes in place |
-| `PresetBuilder` | Builds the preset the unit stores (`preset-core.js`) |
-| `Catalog`, `ModelLibrary` | The models and knobs of each firmware build |
-| `Preset`, `PresetRules`, `PresetConversion` | The preset being edited, its files, the unit's limits, and to and from the unit's form |
-| `CommandCenter` | The commands of footswitches, pedals and snapshots, and their rules |
-| `Switches` | What the footswitches do, and their colours |
-| `HelixPreset` | HX Edit's `.hlx` files, both ways |
-| `NAMCapture` | A NAM A2 Lite capture as an IR slot's samples (`web/nam2ir-core.js`) |
-| `KnobFormat` | Knob values as the unit shows them |
-| `HXUSB/USBDevice`, `Channel` | The unit's data interface (IOUSBHost), and the two connections over it (`web/flasher.js`) |
-| `HXUSB/UnitSession`, `HXUnit` | The requests to the unit; one session at a time, with a pause between them |
-| `HXUSB/Sending` | Storing a preset in a slot: the checks before it, the copy of what it replaces, and reading it back |
-| `HXUSB/IRSlots` | Storing, renaming and deleting what IR slots hold, as in `web/flasher.js` (`putNam`, `rename`, `remove`) |
-| `HXUSB/GlobalSettings` | The unit's own settings, by HX Edit's numbers |
-| `HXUSB/Backup` | A file of presets, in the setup page's format, so that page can put them back |
-| `HXCore/LiveChanges`, `HXUSB/LiveLink`, `HXBuilder/LiveEditing` | Editing what the unit plays |
-| `HXBuilder/Editor` | The preset being edited, with undo |
-| `HXBuilder/UnitLibrary` | The sidebar's presets: the unit's, read all at once, or a backup's |
-| `HXBuilder/AppController` | Opening, saving, backing up, and the draft kept between launches |
-| `HXBuilder/Favorites` | Blocks kept with their settings, in a file on the Mac |
-| `HXBuilder/IRLibrary`, `IRWindow` | The IR slots, and your own files in them |
-| `HXBuilder/Tone3000`, `ToneWindow` | TONE3000's sign-in and tones, and its window |
-| `HXBuilder/*View`, `BlockEditor`, `ModelBrowser` | The window, and the sheets for sending (`SendView`), for the unit's firmware (`FirmwareView`) and for the unit's settings (`SettingsView`) |
+<img src="docs/images/firmware.png" width="420" alt="The question about the pedal's firmware">
 
-Quitting waits for a reading to end properly, or for a preset to arrive: cut off halfway, the unit's USB can get stuck, or
-a slot damaged.
+Take a moment to get that answer right: a preset made for a different firmware can freeze the pedal. If you aren't sure, choose
+**Not Now**. You can still look around and edit, and nothing is sent to the pedal.
 
-## Which unit
+**Before you change anything, click Back Up…** at the bottom left. It saves all your presets in a file on your Mac.
 
-Only an HX Effects is ever opened (USB 0E41:4245, `USBDevice.pick`). Its siblings speak the same language, but have other presets:
-the app names the one that is plugged in, and sends it nothing.
+## Building your sound
 
-The unit can't tell which firmware it runs, and a preset made for another one can lock it up. So the app asks the first time it
-sees a unit, and until then doesn't send presets or edit live. The answer is kept by the unit's serial number; Unit runs, in the sidebar,
-changes it. Another unit plugged in its place is noticed before anything is written.
+![A preset's chain](docs/images/chain.png)
 
-## Sending a preset
+Your signal goes from left to right, as on a pedalboard. The second row is a parallel path, for sending part of the signal
+through something else.
 
-Unit > Send to Unit (⌘U). In this order, and nothing is written if a step fails:
+<img src="docs/images/models.png" width="295" align="right" alt="The list of effects">
 
-1. The slot must still hold what it did when the presets were read.
-2. The preset is built. One read from the unit is built on its own bytes, so what nobody changed stays as it was, tempo
-   and footswitch labels included; unchanged, it is sent as it came. Any other is built on the slot's preset, or on 1A's if
-   the slot is empty.
-3. What it replaces is saved in `~/Library/Application Support/HX Preset Builder/Replaced Presets`. Open Backup opens it.
-4. It is written as HX Edit does, and read back: up to three times, as the unit now and then scrambles a write. A slot that
-   still differs is never loaded, as it could freeze the unit.
-5. If asked, the unit loads it.
+- **Add an effect:** pick a kind on the right (Distortion, Delay, Reverb…) and drag an effect to the chain. Or click a
+  place in the chain, and then the effect.
+- **Move it:** drag it to another place.
+- **Turn it on or off:** click it, then its power button.
+- **Change its sound:** drag its knobs. What a knob does shows on the pedal and in your ears as you turn it.
+- **Changed your mind?** ⌘Z undoes it.
 
-## Favorites
+If your pedal has the [NAM firmware](#amp-captures-nam), effects show the name of the real pedal each one is based on, so you can
+look for "TS808" or "CE-1". If you prefer Line 6's names, turn off **View > Real Gear Names**.
 
-Right-click a block in the chain to keep it under a name. Favorites, over the models' groups, puts it in any preset: the model,
-its knobs as they are in the current snapshot, whether it's on, and its footswitch, MIDI CC and pedals. What the other
-snapshots have isn't kept, and a footswitch the preset already uses is left out. A favorite is a copy: changing it, or the
-block it came from, changes nothing else. A knob that picks an IR slot keeps the slot's number, whatever the slot holds later.
+The **DSP** bar tells you how much of the pedal's power the preset uses. Each effect in the list says how much it takes.
 
-They are in `~/Library/Application Support/HX Preset Builder/Favorites.json`. The unit has favorites of its own, which HX Edit
-shows: the app doesn't read or change those.
+**What you hear right away, and what needs a click.** Knobs, and turning effects on and off, go to the pedal at once. When you
+add, remove or move an effect, click **Apply** at the top: the pedal loads the preset again, with a short silence.
 
-A right click on a preset in the sidebar copies it, and on another slot pastes it there, in the same order. It's what the slot holds, byte
-for byte, and only from the unit that is plugged in: a backup doesn't say which firmware it was made for.
+**Saving.** Nothing is kept until you save. Press **⌘S** and the preset is stored in its place on the pedal.
 
-Clear, in the same menu, asks and then stores an empty preset named "New Preset" in the slot, in the same order as any other: a copy of what
-was there is kept. Neither HX Edit's captures nor the page have a request that empties a single slot.
-New Preset Here, on an empty slot, stores one like that and opens it: live, the unit goes to it.
+<br clear="right">
 
-## Live editing
+## Snapshots
 
-As in HX Edit, it's always on: once the unit is read and its firmware is known, the editor opens the preset the unit plays, and
-one session stays open (the page's `live.js`). Picking a preset in the sidebar loads it on the unit. The bolt in the toolbar turns
-it off until the next launch. Changes that weren't saved, or a file, stay in the editor when it goes on, and nothing of them goes over
-until Apply. Knobs and on/off go over as they change (`LiveLink`); what is changed on the unit shows within a second. Anything
-else waits for Apply, which stores the preset in its slot and loads it again. Nothing is stored until Apply or Save.
+A preset has four snapshots: four versions of the same sound, to go from verse to chorus with one press and no gap. Pick one
+at the top and give it a name.
 
-Save (⌘S) stores the preset in the slot the unit plays, or asks for a slot when it isn't that one's. It writes a file on the Mac only for a
-preset opened from one, or with no unit; ⇧⌘S always does. The question before changes are lost saves in the same place.
+Each snapshot remembers which effects are on. It can also remember the position of a knob: click the word under the knob
+(it says **Fixed**), choose **Snapshots**, and set that knob differently in each one.
 
-- `Preset.differences` (`LiveChanges`) says what can go over live. An IR block's slot and NAM's Model wait for Apply, unlike
-  on the page: the first goes with the IR's MD5 in the preset, the second loads a capture.
-- A preset with blocks on both paths at the same place is shown with them moved along, and isn't edited live until it's applied.
-- Reading, sending or saving closes the session and opens it again after (about 2 seconds).
-- The preset the unit plays has its split and merge at 0 while path B is empty. One stored like that crashed a unit, so
-  whatever is sent gets places for them (`PresetBlob.withRouting`), an unchanged copy too.
-- After a load request (op 20) the unit answers that it's done in 4 ms, but goes to the preset some 0.4 s later:
-  notification 8, then 4. In between it can give the new preset's bytes with the old slot's number.
-
-`HX_LIVE_SLOT=32C` tests it on a real unit, on a slot that holds the preset `HX_SEND_SLOT` stores. (First done 2026-12-27.)
+That same little menu lets an expression pedal, a footswitch or MIDI move the knob.
 
 ## Footswitches
 
-The Footswitches tab (⇧⌘K): what each switch does (blocks on and off, knobs between two values), its label, its colour, and
-whether it's latching or momentary. A block's on/off can be on one switch, a knob on one controller, and a switch takes 8 of
-them (HX Edit's guide).
+![The Footswitches tab](docs/images/footswitches.png)
 
-- The tab shows Line 6's picture of the unit, when the app is built with it (`Tools/make_unit_picture.swift`): blank screens, and the
-  rings' light in a file of its own, to colour. A switch looks dim when all the blocks on it are off.
-- A knob on a switch is always at one of its two values: so were all 11 in a unit's presets. A new one goes from the value it
-  has to the farther end, and turning the knob changes the value it is at.
-- A colour is stored as its place in HX Edit's list (`HelixControls.json`, `footswitchLED`). The unit's presets have 2-9, and
-  agree with it; White, Pink and Off haven't been seen in one.
+Click a switch on the picture of the pedal and decide what it does:
 
-## Global settings
+- **Turn effects on and off**, one or several at once.
+- **Move a knob between two positions.** Here, "Echo Up" takes the mix of the echo from 25% to 60%.
+- **Its name** on the little screen, and the **color** of its ring.
+- **Latching** (press on, press off) or **momentary** (only while you hold it down).
 
-Unit > Global Settings (⌘G): the levels of the input, the output and the two sends/returns, instrument or line. They are the
-unit's, not a preset's, and HX Edit has no page for them. Its program has the requests, though: type 6, op 24 reads one ({118:
-number}), op 25 changes it ({118: number, 119: value}), and op 85 reads them all, for its backups. The numbers are from its table of
-globals. On the unit, all four read as its own screen shows them, and op 25 changed the output level and nothing else.
-(2026-12-28.)
+One switch can do up to eight things together: more drive, more echo and a boost, in one step.
 
-`hxfx settings` prints every setting. `HX_LEVEL=1 swift test --filter changesASettingOfARealUnit` changes the output level of a real
-unit and puts it back.
+## Organizing your presets
+
+<img src="docs/images/presets.png" width="232" align="right" alt="The list of presets">
+
+The list on the left is what your pedal holds. Click a preset and the pedal changes to it. The little speaker marks the one
+that's playing.
+
+**Right-click** a preset to:
+
+- **Copy** it, and then **Paste** it in another place.
+- **Clear** its place, to leave it empty.
+- Start a **New Preset Here**, on an empty place.
+
+To change a preset's name, type it in the box at the top of the editor and save.
+
+Looking for one? Type part of its name in the search box.
+
+<br clear="right">
+
+## Starting a new preset
+
+**To hear it while you build it,** right-click an empty place in the list and choose **New Preset Here**. The pedal goes there, and you
+add effects one by one. Remember to click **Apply** each time you add one.
+
+**To build it without touching what's playing,** press **⌘N**. When it's ready, press **⌘S** and choose where it goes:
+
+<img src="docs/images/send.png" width="460" alt="Choosing where a preset goes">
+
+If there's something in that place already, the app tells you, and keeps a copy of it.
+
+## Favorites
+
+<img src="docs/images/favorites.png" width="258" align="right" alt="The list of favorites">
+
+Found the perfect echo? Right-click it in the chain, choose **Add to Favorites…** and give it a name. It's saved with all its
+knobs as you left them.
+
+From then on it's under **Favorites**, at the top of the list of effects, ready to drop into any preset.
+
+These favorites live on your Mac. They're separate from the ones you may have in HX Edit.
+
+<br clear="right">
+
+## Amp captures (NAM)
+
+HX Effects has no amps of its own. With the free firmware of the
+[hx-effects-nam-lite](https://github.com/scottlynn73/hx-effects-nam-lite) project it can play **NAM captures**: snapshots of the
+sound of a real amp, made by people all over the world.
+
+If your pedal has that firmware, add the effect **NAM A2 Lite** and choose the amp under **Model**:
+
+![The NAM block, playing a capture](docs/images/nam.png)
+
+That firmware is installed from that project's own page, not from this app. Read its instructions and warnings first.
+
+## Captures from TONE3000
+
+![The TONE3000 window](docs/images/tone3000.png)
+
+[TONE3000](https://www.tone3000.com) is a huge library of captures shared by players. Open it with **Unit > Captures from
+TONE3000…**, sign in with your account, and you'll see your favorite tones, the ones
+you've downloaded, and what's new and popular.
+
+1. Click **Audition** next to a capture to hear it through your pedal, with your own guitar.
+2. Like it? Give it a name, choose a place, and click **Keep**.
+
+The first time, it asks for a key: you make one in your TONE3000 settings, and the app tells you how. Use the **publishable** one,
+which starts with `t3k_pub_`. Never paste a secret one here.
+
+## Your own captures and IRs
+
+![The list of IRs and captures on the pedal](docs/images/irs.png)
+
+**Unit > IRs and NAM Captures…** shows everything your pedal has stored, and tells amp captures (**NAM**) from speaker cabinet
+sounds (**IR**). It also shows which presets use each one.
+
+- **Add:** drag your files to the list, or click **Add Files…**. Captures are `.nam` files, and IRs are `.wav` or `.aif` files.
+- **Rename**, **Export** to your Mac, or **Delete**.
+
+Two things to know about captures: they have to be of the **A2 Lite** kind, the one the pedal can play, and they only work in
+places **1 to 21**. IRs can go in any of the 128.
 
 ## Command Center
 
-The Commands tab (⌘K). A command needs a footswitch to itself: choosing one takes blocks and knobs off it. A preset holds 12
-at most. Kinds marked "Not checked on a unit yet" are as the firmware describes them.
+![The Command Center tab](docs/images/commands.png)
 
-## HX Edit's files
+For players who control more than the pedal: change snapshots with the footswitches, send MIDI to other gear, or do something
+by itself when a preset loads. **Examples** has common setups ready to use, such as one snapshot on each switch.
 
-Open takes an `.hlx`, and File > Export for HX Edit writes one, after saying what it can't hold (hx-effects-nam-lite's own effects, such
-as NAM A2 Lite). Opening one says what was left out: models this unit hasn't got, a split other than Y, the tempo.
+A switch with a command can't do anything else in that preset.
 
-How they are made, from 44 of an HX Effects and some 2,000 of its siblings (not in the repository):
+## Input and output levels
 
-- JSON, `schema` "L6Preset", `version` 6; `data.device` is 2162693 for an HX Effects. All its blocks are in `dsp0`, with
-  `@position` 0-8; `split` and `join` give theirs plus one.
-- A block's `@model` is the firmware's name without Mono or Stereo, and `@stereo` says which, when there are both.
-- `@controller`: 1 and 2 the pedals, 3-8 footswitches 1-6, 9 MIDI, 10 snapshots. `@fs_index` 1-6 is a footswitch; 14 and 15
-  are taken to be a pedal turning the block on and off.
-- Not seen in any file, so written by analogy: knobs moved by a MIDI CC, a pedal's MIDI CC command, the looper as an Instant
-  command. No file the app exports has been opened in HX Edit yet.
+<img src="docs/images/settings.png" width="400" alt="The levels of the inputs and outputs">
 
-`HX_HLX=folder swift test --filter realFiles` opens every `.hlx` in a folder, and writes the HX Effects' again to compare.
+**Unit > Global Settings…** sets the input, the output and the two loops to instrument or line level. This is for the whole
+pedal, not for one preset. **Turn your amp down first:** the change can be loud.
 
-## TONE3000
+## Backups, and undoing mistakes
 
-Unit > Captures from TONE3000 (⌘T), as in `tools/audition/`. It needs a publishable key (`t3k_pub_…`) from your own TONE3000
-settings, with `hx-preset-builder://callback` as redirect address if it asks for one. Never put a secret key in the app.
+- **Back Up…** saves all your presets in one file. Do it before a session of changes. To bring one back, with the pedal
+  connected: choose **Unit > Open Backup…**, click the preset, click **Read Unit**, and press **⌘S** to choose where it goes.
+- **Every time something on your pedal is replaced or deleted, the app keeps a copy first.** Find them with
+  **Unit > Show Replaced Presets**.
+- After saving, the app reads the preset back from the pedal to check that it arrived well.
+- Don't unplug the pedal while the app says it's sending or reading.
 
-- Sign-in is TONE3000's page, in the system's sign-in window; the tokens are kept in the Keychain. An app built again is
-  another one to the Keychain, so macOS may ask once more.
-- Audition converts a capture and stores it in the slot for listening (21 unless changed). It replaces only what it put there
-  itself without asking. Keep stores it in another slot. What is replaced goes to the Replaced Presets folder as a `.wav`
-  that HX Edit imports.
-- Captures aren't saved on the Mac.
+**Coming from HX Edit?** The app opens its `.hlx` preset files, and **File > Export for HX Edit…** makes one to share.
 
-Signing in, listening to a capture and keeping it in a slot have been done with the real TONE3000 and a real unit. The tests use
-made-up ones.
+## Shortcuts
 
-## IRs and your own captures
+| Keys | What they do |
+|---|---|
+| ⌘S | Save the preset on the pedal |
+| ⌘N | New preset |
+| ⌘Z | Undo |
+| ⌘1 to ⌘4 | Pick a snapshot |
+| ⌘B | Turn the effect on or off |
+| ⌘↩ | Apply |
+| ⌘U | Send the preset to any place on the pedal |
+| ⇧⌘K | Footswitches |
+| ⌘K | Command Center |
+| ⌘I | IRs and NAM captures |
+| ⌘T | TONE3000 |
+| ⌘G | Input and output levels |
 
-Unit > IRs and NAM Captures (⌘I): the 128 User IR slots, which presets use each, and adding, renaming, exporting and deleting
-(`IRLibrary`, `IRWindow`). The requests are HX Edit's, as `web/flasher.js` makes them: op 9 stores, 10 renames, 11 reads, 15 deletes.
+## Questions
 
-- A `.nam` is converted as on the setup page, and has to be A2 Lite. NAM A2 Lite's Model knob only reaches slots 1 to 21, so captures go there.
-- A `.wav` or `.aif` becomes what HX Edit's guide describes: 48 kHz, mono (the left channel), 2,048 samples, cut or filled with
-  silence. Its level isn't changed. HX Edit's own conversion hasn't been compared with this one.
-- A capture is told from an IR by its header, so a converted one that was exported as `.wav` comes back as it was.
-- What is replaced or deleted goes to the Replaced Presets folder as a `.wav` first, and nothing is changed if the slot isn't what it was
-  when the unit was read.
+**The app doesn't see my pedal.** Quit HX Edit, check the cable, and make sure the pedal is on. Then click **Read Unit**.
 
-## The command line tool
+**I moved a knob and can't hear it.** Look at the bar at the top. If it's green, you're live. If it says that something isn't on
+the unit yet, click **Apply**. The lightning bolt at the top right turns live editing on and off.
 
-Quit HX Edit first. It only reads the unit.
+**Can I use it without the pedal?** Yes. Open a backup or a file, edit it, and send it to the pedal later.
 
-```bash
-export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
-swift run hxfx list
-swift run hxfx settings                                  # the unit's own settings, by HX Edit's numbers
-swift run hxfx backup ~/Documents/presets-backup.json    # presets are private: keep them out of the repository
-swift run hxfx check ~/Documents/presets-backup.json amps
-```
+**Does it change my pedal's firmware?** No, never.
 
-`check` opens each preset of a backup, builds it again and lists what didn't survive.
+**Is it finished?** It's young. It's used with a real HX Effects, but not everything has been tried on one yet: clearing a place or
+starting a preset in it, and renaming, deleting or adding IRs, have only been tested on a simulated one. Files exported for HX
+Edit haven't been opened there yet either. Keep a backup.
 
-## Tests
+**I'm a programmer.** Welcome: everything is in the [technical notes](docs/TECHNICAL.md).
 
-They run the web page's own code in Node and compare: models, bytes, reading, editing rules and values. Xcode and Node
-are needed.
+## License and credits
 
-```bash
-DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer swift test
-```
+This app exists thanks to [hx-effects-nam-lite](https://github.com/scottlynn73/hx-effects-nam-lite), © 2026 scottlynn73. The way it
+understands presets, talks to the pedal and converts captures is that project's work, rewritten for the Mac, and its list of
+effects is made from that project's. It's based in turn on [hx-stomp-nam-lite](https://github.com/nocaseguy/hx-stomp-nam-lite),
+© 2026 Derek Bui.
 
-The USB tests talk to a made-up unit, and compare every byte sent with what `web/flasher.js` sends to it. The base preset
-in the tests is made up from `docs/hxedit-preset-format.md`. To compare with the page on real presets as well, point
-`HX_BACKUP` at a backup (and `HX_FIRMWARE` at the unit's build, `amps` when not said):
-
-```bash
-HX_BACKUP=~/Documents/presets-backup.json swift test --filter RealPresetTests
-```
-
-`HX_SEND_SLOT=32C` stores ONE preset on a real unit, in a slot that has to be empty, and checks that nothing else changed.
-`HX_SWITCH_SLOT=32C` does the same with a preset that uses the footswitches ("FS TEST"), in a slot that is empty or holds a test preset.
-Back the unit up first. (First done 2026-12-27, on a unit with the NAM + Amps firmware.)
-
-`HX_UNIT=1` also reads a unit on USB, and `HX_PICTURES=folder` saves pictures of the window. The app's tests show small
-windows for a moment.
-
-After changing `fw-catalog.js`, `fair-costs.js` or `real-names.js`, run `node Tools/make_catalog_json.js`.
-
-## Where it differs from the page, on purpose
-
-- A whole-number knob with a negative value (Pitch Wham, Simple Pitch...) can be set per snapshot. The page stops with
-  "cannot change ... in place" when the current snapshot's value is -1 to -32.
-- Placing a stereo block checks its stereo DSP load. The page checks the mono one.
-- Controllers are numbered in the knobs' order, not in the order they were added.
-
-- A preset read from the unit keeps what the page drops: an expression pedal turning a block on and off, FX Loop 2's Trails
-  switch, footswitch labels, colours, order and momentary switches, and commands whose settings are in section 2 alone.
-- A snapshot that isn't marked as used (`10 → 10 → [k] → 0`) shows the current snapshot's blocks on and off, as the unit
-  plays it. The page shows, and then stores, the states it holds: 17 of 90 presets would have sounded different.
-
-## Still lost when a preset is changed
-
-- Blocks whose model isn't in the catalogue: ids 568, 569 and 579 (13A Lipstate, 11C GlitchVerb). The app says so when it
-  opens one, and again before sending. Unchanged, the preset is sent with them.
-- 11A Army Knife: its Mod/Chorus Echo is another effect in hx-effects-nam-lite's builds, with fewer knobs.
-
-## License
-
-GPL-3.0-or-later (`LICENSE`), as [hx-effects-nam-lite](https://github.com/scottlynn73/hx-effects-nam-lite), © 2026 scottlynn73,
-which this is based on: the preset format, the USB exchange, the capture conversion and the rules are its web pages' code
-rewritten in Swift, and `Sources/HXCore/Resources/catalog.json` is made from its model lists. That project is based in turn on
-[hx-stomp-nam-lite](https://github.com/nocaseguy/hx-stomp-nam-lite), © 2026 Derek Bui.
+It's free software, under the GPL-3.0-or-later ([LICENSE](LICENSE)).
 
 No Line 6 firmware or code is here. Line 6, Helix, HX Effects and HX Edit are trademarks of Yamaha Guitar Group, Inc. This
-project isn't affiliated with Line 6, Yamaha Guitar Group or TONE3000.
+project isn't affiliated with Line 6, Yamaha Guitar Group or TONE3000. The names of other pedals and amps belong to their owners,
+and only say what each effect is inspired by.
