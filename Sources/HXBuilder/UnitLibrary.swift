@@ -24,6 +24,8 @@ import Observation
     var irs: [Int: String]? { irEntries.map { Dictionary($0.filter { !$0.md5.isEmpty }.map { ($0.slot, $0.name) }, uniquingKeysWith: { a, _ in a }) } }
     private(set) var irEntries: [IREntry]?
     private(set) var isConnected = false
+    /// The unit's input and output levels, true for line; nil until they're read.
+    private(set) var levels: [GlobalSetting: Bool]?
 
     @ObservationIgnored private let unit: HXUnit
     @ObservationIgnored private var task: Task<Void, Never>?
@@ -119,6 +121,27 @@ import Observation
         }
         if case .failure = result, isConnected, let now = try? await alone({ try await $0.session { try $0.irList() } }).get() { irEntries = now }
         irEntries = try result.get()
+    }
+    /// Reads the levels again: they can be changed on the unit too.
+    func readLevels() async throws {
+        levels = nil
+        guard isConnected, !isBusy else { throw USBError.refused(isConnected ? "The unit is busy. Try again in a moment." : "Plug the unit in by USB and turn it on.") }
+        levels = try await alone { try await $0.session(Self.levels) }.get()
+    }
+    /// Changes one of the levels on the unit. When that fails, shows what the unit says it has.
+    func set(_ s: GlobalSetting, line: Bool) async throws {
+        guard isConnected, !isBusy else { throw USBError.refused("The unit is busy. Try again in a moment.") }
+        let result = await alone { unit in
+            try await unit.session { u in
+                try u.set(s, line: line)
+                return try Self.levels(u)
+            }
+        }
+        if case .failure = result { levels = try? await alone({ try await $0.session(Self.levels) }).get() }
+        levels = try result.get()
+    }
+    private nonisolated static func levels(_ u: UnitSession) throws -> [GlobalSetting: Bool] {
+        try Dictionary(uniqueKeysWithValues: GlobalSetting.allCases.map { ($0, try u.isLine($0)) })
     }
     private func holds(_ slot: Int, _ name: String, _ bytes: [UInt8]) {
         if let i = presets.firstIndex(where: { $0.id == slot }) { presets[i] = Stored(entry: PresetEntry(index: slot, name: name), bytes: bytes) }

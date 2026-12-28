@@ -20,6 +20,8 @@ final class FakeUnit: USBLink, @unchecked Sendable {
     /// What it plays, when that isn't what the slot holds.
     var playing: [UInt8]?
     var refusesChanges = false
+    /// The unit's own settings, by HX Edit's numbers.
+    var settings: [Int: MPValue] = [0: .bool(true), 2: .bool(false), 3: .bool(true), 80: .bool(false)]
     /// IR slots from 3 on, and everything written to them.
     var irs: [Int: (name: String, samples: [UInt8])] = [:]
     var irWrites: [(slot: Int, samples: [UInt8])] = []
@@ -140,6 +142,15 @@ final class FakeUnit: USBLink, @unchecked Sendable {
                 reply(1, .null)
             case (6, 22): message(port, 4, .dict([105: .int(9), 106: .dict([102: .int(id), 103: .int(0), 104: .raw(playingBytes)])]))
             case (6, 23): reply(0, .dict([107: .int(0), 108: .int(loaded), 109: .cString(presets[loaded]!.name)]), 6)
+            case (6, 24): reply(0, .dict([118: m[101]![118]!, 119: settings[m[101]![118]!.int!]!]), 6)
+            case (6, 25) where refusesChanges: reply(3, .null)
+            case (6, 25):
+                let a = m[101]!
+                if a[119]?.bool == nil || settings[a[118]!.int!] == nil { problems.append("a setting's fields") }
+                settings[a[118]!.int!] = a[119]!
+                announce(22, .dict([118: a[118]!, 119: a[119]!]))
+                reply(0, .null)
+            case (6, 85): reply(0, .raw(MessagePack.encode(.dict([0: .array([.dict([157: .float(1)])]), 1: .null, 2: .array(settings.sorted { $0.key < $1.key }.map { .dict([$0.key: $0.value]) }), 4: .null]))), 6)
             case (2, 255):
                 if isStoring { problems.append("255 twice") }
                 isStoring = true

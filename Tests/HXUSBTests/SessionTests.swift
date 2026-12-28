@@ -55,6 +55,42 @@ private func hex(_ b: [UInt8]) -> String { b.map { String(format: "%02x", $0) }.
         #expect(u.requests == [22])
     }
 
+    @Test func readsTheUnitsOwnSettings() async throws {
+        let u = unit()
+        let (one, all) = try await HXUnit { u }.session { s in (try GlobalSetting.allCases.map { try s.isLine($0) }, try s.globals()) }
+        #expect(one == [false, true, false, true])
+        #expect(all.map { "\($0.group) \($0.number) \($0.value)" } == ["DSP 157 1.0", "System 0 true", "System 2 false", "System 3 true", "System 80 false"])
+        #expect(u.requests == [24, 24, 24, 24, 85] && u.problems == [])
+    }
+
+    /// Changes the output level, and puts it back. HX_LEVEL=1 does it on a real unit: only that setting may change.
+    private func changesAndPutsBack(_ unit: HXUnit) async throws {
+        let (before, during, after) = try await unit.session { s in
+            let before = try s.globals(), line = try s.isLine(.outputLevel)
+            let during: [GlobalValue]
+            do {
+                try s.set(.outputLevel, line: !line)
+                during = try s.globals()
+            } catch { try s.set(.outputLevel, line: line); throw error }
+            try s.set(.outputLevel, line: line)
+            return (before, during, try s.globals())
+        }
+        #expect(zip(before, during).filter { $0 != $1 }.map(\.0).map { "\($0.group) \($0.number)" } == ["System 0"])
+        #expect(before == after && before.count == during.count)
+        print("levels: changed \(zip(before, during).filter { $0 != $1 }.map { "\($0.group) \($0.number) \($0.value) -> \($1.value)" }), back as it was: \(before == after)")
+    }
+    @Test func changesASetting() async throws {
+        let u = unit()
+        try await changesAndPutsBack(HXUnit { u })
+        #expect(u.problems == [])
+        u.refusesChanges = true
+        await #expect(throws: USBError.self) { try await HXUnit { u }.session { try $0.set(.inputLevel, line: true) } }
+        #expect(u.settings[80] == .bool(false))
+    }
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["HX_LEVEL"] != nil)) func changesASettingOfARealUnit() async throws {
+        try await changesAndPutsBack(.shared)
+    }
+
     @Test func dropsWhatTheLastSessionLeft() async throws {
         let u = unit()
         u.leftovers = [Array(repeating: 7, count: 40), [1, 2, 3]]

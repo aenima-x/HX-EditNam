@@ -253,6 +253,32 @@ private func place(_ path: Int, _ slot: Int) -> Preset.Place { .init(path: path,
 
 /// Sending, from the app to a made-up unit.
 @MainActor @Suite struct SendingTests {
+    @Test func changesTheUnitsLevels() async throws {
+        let (a, u, folder) = try await start()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try await a.unit.readLevels()
+        #expect(a.unit.levels == [.inputLevel: false, .outputLevel: true, .sendReturn1: false, .sendReturn2: true])
+        // changed on the unit meanwhile
+        u.settings[2] = .bool(true)
+        try await a.unit.set(.inputLevel, line: true)
+        #expect(a.unit.levels == [.inputLevel: true, .outputLevel: true, .sendReturn1: true, .sendReturn2: true] && u.settings[80] == .bool(true))
+        u.refusesChanges = true
+        await #expect(throws: USBError.self) { try await a.unit.set(.outputLevel, line: false) }
+        #expect(a.unit.levels?[.outputLevel] == true && u.settings[0] == .bool(true) && a.unit.state == .idle && u.problems == [])
+    }
+    @Test func changesALevelWhileLive() async throws {
+        let (a, u, folder) = try await start()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        func inStep() async throws { for _ in 0..<600 where !a.live.isInStep { try await Task.sleep(for: .milliseconds(20)) } }
+        a.live.start()
+        try await inStep()
+        try await a.unit.set(.sendReturn1, line: true)
+        #expect(u.settings[2] == .bool(true))
+        try await inStep()
+        #expect(a.live.isInStep && u.problems == [])
+        await a.live.stop()
+    }
+
     @Test func toAnEmptySlotAndBackToItsOwn() async throws {
         let (a, u, folder) = try await start(), e = a.editor
         defer { try? FileManager.default.removeItem(at: folder) }
@@ -749,6 +775,17 @@ extension Windows { @MainActor @Suite(.serialized) struct Pictures {
                 s.orderFrontRegardless()
                 try await Task.sleep(for: .seconds(1))
                 try NSBitmapImageRep(cgImage: try #require(picture(of: s))).representation(using: .png, properties: [:])!.write(to: dir.appending(path: "favorite.png"))
+                s.close()
+            }
+            if name == "live" {
+                await a.live.stop()
+                let s = NSWindow(contentRect: .init(x: 0, y: 0, width: 400, height: 330), styleMask: [.titled], backing: .buffered, defer: false)
+                s.isReleasedWhenClosed = false
+                s.contentView = NSHostingView(rootView: SettingsView().environment(a.unit))
+                s.orderFrontRegardless()
+                for _ in 0..<300 where a.unit.levels == nil || a.unit.isBusy { try await Task.sleep(for: .milliseconds(20)) }
+                try await Task.sleep(for: .seconds(0.5))
+                try NSBitmapImageRep(cgImage: try #require(picture(of: s))).representation(using: .png, properties: [:])!.write(to: dir.appending(path: "settings.png"))
                 s.close()
             }
             if name == "notice" {

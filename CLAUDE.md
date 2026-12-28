@@ -45,7 +45,7 @@ The user's HX Effects runs the **NAM + Amps** firmware (`Firmware.amps`). The un
 for another one can lock it up.
 
 - Ask before anything that writes to it or loads a preset, each time: presets, IR slots, `HX_SEND_SLOT`, `HX_LIVE_SLOT`,
-  `HX_SWITCH_SLOT`.
+  `HX_SWITCH_SLOT`, `HX_LEVEL` (changes a setting of the unit and puts it back).
   Slot 32C is the one used for tests so far. Back up first.
 - Reading is fine (`hxfx list`, `HX_UNIT=1`), with HX Edit closed. Opening the app reads the unit by itself.
 - Never cut a USB session short: it can jam the unit's USB or damage a slot. Sessions run one at a time, with 1.5 s between.

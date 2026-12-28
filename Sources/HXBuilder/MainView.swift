@@ -38,9 +38,9 @@ struct MainView: View {
             if let logo = Artwork.shared.logo {
                 // not a button: without the glass that macOS 26 puts behind one
                 if #available(macOS 26, *) {
-                    ToolbarItem { LogoView(image: logo) }.sharedBackgroundVisibility(.hidden)
+                    ToolbarItem { LogoView(line6: logo, unit: Artwork.shared.unitLogo) }.sharedBackgroundVisibility(.hidden)
                 } else {
-                    ToolbarItem { LogoView(image: logo) }
+                    ToolbarItem { LogoView(line6: logo, unit: Artwork.shared.unitLogo) }
                 }
             }
             ToolbarItem {
@@ -59,6 +59,7 @@ struct MainView: View {
         .onChange(of: editor.preset) { app.saveDraft() }
         .background(NoInitialFocus())
         .sheet(isPresented: Bindable(app).showsSending) { SendView() }
+        .sheet(isPresented: Bindable(app).showsSettings) { SettingsView() }
     }
     private var subtitle: String {
         let from = app.openRow.map { row in
@@ -69,9 +70,14 @@ struct MainView: View {
 }
 
 private struct LogoView: View {
-    let image: NSImage
+    let line6: NSImage, unit: NSImage?
     var body: some View {
-        Image(nsImage: image).resizable().interpolation(.high).scaledToFit().frame(width: 110).padding(.horizontal, 6).accessibilityLabel("Line 6")
+        HStack(spacing: 12) {
+            // only its shape: it's light grey, which a light window would hide
+            if let unit { Image(nsImage: unit).renderingMode(.template).resizable().interpolation(.high).scaledToFit().frame(width: 110).foregroundStyle(.primary).accessibilityLabel("HX Effects") }
+            Image(nsImage: line6).resizable().interpolation(.high).scaledToFit().frame(width: 110).accessibilityLabel("Line 6")
+        }
+        .padding(.horizontal, 6)
     }
 }
 

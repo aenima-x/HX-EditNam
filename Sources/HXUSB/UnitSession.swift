@@ -20,10 +20,10 @@ public struct IREntry: Equatable, Sendable {
 }
 
 /// An open conversation with the unit. Every request is one HX Edit makes itself (docs/hxedit-preset-format.md, "On the
-/// wire"). Only `store`, `storeIR` and `savePlaying` change what is stored on the unit; `load` and `make` what it plays.
+/// wire"). Only `store`, `storeIR`, `savePlaying` and `set` change what is stored on the unit; `load` and `make` what it plays.
 public final class UnitSession {
     private enum Op: Int {
-        case presets = 1, preset = 4, irs = 13, runningPreset = 22, current = 23
+        case presets = 1, preset = 4, irs = 13, runningPreset = 22, current = 23, setting = 24, setSetting = 25, globals = 85
         case storeIR = 9, irSamples = 11
         case store = 8, load = 20, knob = 30, onOff = 41, savePlaying = 71, endStoring = 254, beginStoring = 255
     }
@@ -117,7 +117,24 @@ public final class UnitSession {
         return b
     }
 
+    /// One of the unit's own settings.
+    public func isLine(_ s: GlobalSetting) throws -> Bool {
+        guard let v = try ask(.setting, .dict([118: .int(s.rawValue)]), MessageType.live)?[119]?.bool else { throw USBError.unexpected("The unit didn't say its \(s.label).") }
+        return v
+    }
+    /// All of the unit's own settings, as HX Edit reads them for a backup.
+    public func globals() throws -> [GlobalValue] {
+        guard let b = try ask(.globals, .dict([:]), MessageType.live)?.bytes else { throw USBError.unexpected("The unit sent no settings.") }
+        return GlobalValue.all(in: try MessagePack.decode(b).value)
+    }
+
     // MARK: Changing the unit
+
+    /// Changes one of the unit's own settings, and checks it by reading it back.
+    public func set(_ s: GlobalSetting, line: Bool) throws {
+        try ask(.setSetting, .dict([118: .int(s.rawValue), 119: .bool(line)]), MessageType.live)
+        guard try isLine(s) == line else { throw USBError.refused("The unit didn't change its \(s.label).") }
+    }
 
     /// Waits for the unit to say, on the notification connection, that it's done with request `id`; false if it doesn't.
     @discardableResult

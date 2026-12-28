@@ -49,6 +49,7 @@ runs: a preset for another build can lock it up.
 | `HXUSB/UnitSession`, `HXUnit` | The requests to the unit; one session at a time, with a pause between them |
 | `HXUSB/Sending` | Storing a preset in a slot: the checks before it, the copy of what it replaces, and reading it back |
 | `HXUSB/IRSlots` | Storing a capture in an IR slot, as `putNam` in `web/flasher.js` |
+| `HXUSB/GlobalSettings` | The unit's own settings, by HX Edit's numbers |
 | `HXUSB/Backup` | A file of presets, in the setup page's format, so that page can put them back |
 | `HXCore/LiveChanges`, `HXUSB/LiveLink`, `HXBuilder/LiveEditing` | Editing what the unit plays |
 | `HXBuilder/Editor` | The preset being edited, with undo |
@@ -56,7 +57,7 @@ runs: a preset for another build can lock it up.
 | `HXBuilder/AppController` | Opening, saving, backing up, and the draft kept between launches |
 | `HXBuilder/Favorites` | Blocks kept with their settings, in a file on the Mac |
 | `HXBuilder/Tone3000`, `ToneWindow` | TONE3000's sign-in and tones, and its window |
-| `HXBuilder/*View`, `BlockEditor`, `ModelBrowser` | The window, and the sheet for sending (`SendView`) |
+| `HXBuilder/*View`, `BlockEditor`, `ModelBrowser` | The window, and the sheets for sending (`SendView`) and for the unit's settings (`SettingsView`) |
 
 Quitting waits for a reading to end properly, or for a preset to arrive: cut off halfway, the unit's USB can get stuck, or
 a slot damaged.
@@ -111,6 +112,17 @@ them (HX Edit's guide).
 - A colour is stored as its place in HX Edit's list (`HelixControls.json`, `footswitchLED`). The unit's presets have 2-9, and
   agree with it; White, Pink and Off haven't been seen in one.
 
+## Global settings
+
+Unit > Global Settings (⌘G): the levels of the input, the output and the two sends/returns, instrument or line. They are the
+unit's, not a preset's, and HX Edit has no page for them. Its program has the requests, though: type 6, op 24 reads one ({118:
+number}), op 25 changes it ({118: number, 119: value}), and op 85 reads them all, for its backups. The numbers are from its table of
+globals. On the unit, all four read as its own screen shows them, and op 25 changed the output level and nothing else.
+(2026-12-28.)
+
+`hxfx settings` prints every setting. `HX_LEVEL=1 swift test --filter changesASettingOfARealUnit` changes the output level of a real
+unit and puts it back.
+
 ## Command Center
 
 The Commands tab (⌘K). A command needs a footswitch to itself: choosing one takes blocks and knobs off it. A preset holds 12
@@ -155,6 +167,7 @@ Quit HX Edit first. It only reads the unit.
 ```bash
 export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
 swift run hxfx list
+swift run hxfx settings                                  # the unit's own settings, by HX Edit's numbers
 swift run hxfx backup ~/Documents/presets-backup.json    # presets are private: keep them out of the repository
 swift run hxfx check ~/Documents/presets-backup.json amps
 ```

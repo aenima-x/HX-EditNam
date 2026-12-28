@@ -93,6 +93,7 @@ struct MenuCommands: Commands {
             Button("Read Presets") { Task { await app.readUnit() } }.keyboardShortcut("r").disabled(!unit.isConnected || unit.isBusy)
             Button("Back Up Presets…") { Task { await app.backUp() } }.disabled(!unit.isConnected || unit.isBusy)
             Divider()
+            Button("Global Settings…") { app.showsSettings = true }.keyboardShortcut("g").disabled(!unit.isConnected || unit.isBusy)
             Button("Captures from TONE3000…") { openWindow(id: ToneWindow.id) }.keyboardShortcut("t")
             Divider()
             Button("Open Backup…") { app.openBackup() }

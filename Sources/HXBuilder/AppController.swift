@@ -16,6 +16,8 @@ import UniformTypeIdentifiers
     @ObservationIgnored var confirm: (AppController) -> Bool = { $0.askToSave() }
     /// The sheet for sending the preset to the unit.
     var showsSending = false
+    /// The sheet with the unit's own settings.
+    var showsSettings = false
     enum Tab { case blocks, switches, commands }
     /// The chain, or what takes its place: the footswitches, or Command Center.
     var tab = Tab.blocks
