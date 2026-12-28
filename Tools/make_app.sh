@@ -1,15 +1,19 @@
 #!/bin/bash
-# Builds "HX-Effects Editor.app" into build (or the folder given). Signed for this Mac only.
+# Builds "HX-Effects Editor.app" into build (or the folder given). Its version is VERSION's. Signed without an Apple
+# account. UNIVERSAL=1 makes one for Intel Macs too, apart from the usual build.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}"
 out="${1:-build}"
 app="$out/HX-Effects Editor.app"
-swift build -c release --product HXBuilder
-bin="$(swift build -c release --show-bin-path)"
+options=(-c release)
+if [ -n "${UNIVERSAL:-}" ]; then options+=(--arch arm64 --arch x86_64 --scratch-path .build/universal); fi
+swift build "${options[@]}" --product HXBuilder
+bin="$(swift build "${options[@]}" --show-bin-path)"
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$bin/HXBuilder" "$app/Contents/MacOS/"
+cp LICENSE "$app/Contents/Resources/"
 cp -R "$bin/HXEffectsBuilder_HXCore.bundle" "$app/Contents/Resources/"
 icon=""
 if [ -d Artwork ]; then                       # Tools/get_artwork.js
@@ -30,8 +34,8 @@ cat > "$app/Contents/Info.plist" <<P
 <key>CFBundleIdentifier</key><string>hx-effects-nam-lite.preset-builder</string>
 $icon
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>0.1</string>
-<key>CFBundleVersion</key><string>1</string>
+<key>CFBundleShortVersionString</key><string>$(cat VERSION)</string>
+<key>CFBundleVersion</key><string>$(git rev-list --count HEAD)</string>
 <key>LSMinimumSystemVersion</key><string>15.0</string>
 <key>LSApplicationCategoryType</key><string>public.app-category.music</string>
 <key>NSHighResolutionCapable</key><true/>

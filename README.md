@@ -11,6 +11,7 @@ Then plug your pedal in by USB, open the app, and your presets are there. Turn a
 ![The editor, with a preset open](docs/images/editor.png)
 
 - [What you need](#what-you-need)
+- [Installing the app](#installing-the-app)
 - [Getting started](#getting-started)
 - [Building your sound](#building-your-sound)
 - [Snapshots](#snapshots)
@@ -36,8 +37,12 @@ Then plug your pedal in by USB, open the app, and your presets are there. Turn a
 - A Mac with **macOS 15** or later, and a USB cable.
 - **HX Edit closed.** Only one of the two can talk to the pedal at a time.
 
-There is no ready-made download yet. For now the app has to be built on your Mac: the steps are in the
-[technical notes](docs/TECHNICAL.md), and a friend who knows their way around Xcode can do it in a few minutes.
+## Installing the app
+
+1. Download the `.zip` from the [latest release](https://github.com/aenima-x/HX-EditNam/releases/latest), and open it.
+2. Drag **HX-Effects Editor** to your Applications folder.
+3. Open it. The first time, your Mac says it can't check who made it, because the app isn't registered with Apple. Click **Done**, go to
+   **System Settings > Privacy & Security**, scroll down, and click **Open Anyway**. It's only this once.
 
 ## Getting started
 
@@ -240,9 +245,9 @@ it hasn't been tried on a real pedal like that. It's made to go with hx-effects-
 
 **Does it change my pedal's firmware?** No, never. That's done from hx-effects-nam-lite's page.
 
-**Is it finished?** It's young. It's used with a real HX Effects, but not everything has been tried on one yet: clearing a place or
+**Is everything tested?** Not yet. The app is used with a real HX Effects, but some things haven't been tried on one: clearing a place or
 starting a preset in it, and renaming, deleting or adding IRs, have only been tested on a simulated one. Files exported for HX
-Edit haven't been opened there yet either. Keep a backup.
+Edit haven't been opened there yet, and the app hasn't been run on a Mac with an Intel chip. Keep a backup.
 
 **I'm a programmer.** Welcome: everything is in the [technical notes](docs/TECHNICAL.md).
 

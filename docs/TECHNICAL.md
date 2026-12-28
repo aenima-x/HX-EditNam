@@ -14,6 +14,18 @@ export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
 Tools/make_app.sh        # builds build/HX-Effects Editor.app
 ```
 
+## Versions
+
+`VERSION` holds the app's, which About shows: major.minor.patch. A new one goes out like this, with everything committed and the tests passing:
+
+```bash
+Tools/make_release.sh          # a zip for Apple and Intel Macs, in build/release
+git tag -a v1.0.0 -m "HX-Effects Editor 1.0.0" && git push origin main v1.0.0
+gh release create v1.0.0 build/release/HX-Effects-Editor-1.0.0.zip --title "HX-Effects Editor 1.0.0" --notes-file notes.md
+```
+
+The app is signed without an Apple Developer account, so a Mac that downloads it asks once before opening it.
+
 ## The original project
 
 `hx-effects-nam-lite/` is a clone of the original, left out of this repository. The app builds and runs without it; the tests
