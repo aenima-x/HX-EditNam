@@ -5,10 +5,19 @@ import SwiftUI
 struct ChainView: View {
     @Environment(Editor.self) private var editor
     private static let height: CGFloat = 216, rowY: [CGFloat] = [62, 158], columns = 11.0
+    /// The split or the merge while it's dragged: the chain shows where it would go, and it goes there when it's let go.
+    private struct Moving: Equatable { var isSplit: Bool, to: Int }
+    @State private var moving: Moving?
+    @State private var hovered: Editor.Selection?
 
+    private func moved(_ m: Moving?, _ p: Preset) -> Preset {
+        var p = p
+        if let m { if m.isSplit { p.setRouting(split: m.to) } else { p.setRouting(merge: m.to) } }
+        return p
+    }
     var body: some View {
         GeometryReader { geo in
-            let w = geo.size.width / Self.columns, p = editor.preset
+            let w = geo.size.width / Self.columns, p = moved(moving, editor.preset)
             let splitX = w * CGFloat(p.split), mergeX = w * CGFloat(p.merge), hasB = p.rows[1].contains { $0 != nil }
             ZStack(alignment: .topLeading) {
                 Canvas { g, _ in
@@ -24,10 +33,16 @@ struct ChainView: View {
                 }
                 end("IN").position(x: w * 0.5, y: Self.rowY[0])
                 end("OUT").position(x: w * 10.5, y: Self.rowY[0])
-                junction(.split, "Split").position(x: splitX, y: Self.rowY[0])
-                junction(.merge, "Merge").position(x: mergeX, y: Self.rowY[0])
                 ForEach(p.places, id: \.self) { place in
                     PlaceView(place: place, width: w).position(x: w * (CGFloat(place.slot) + 1.5), y: Self.rowY[place.path] + 13)
+                }
+                // over the places, which fill the rows
+                junction(.split, p, w, hasB).position(x: splitX, y: (Self.rowY[0] + Self.rowY[1]) / 2)
+                junction(.merge, p, w, hasB).position(x: mergeX, y: (Self.rowY[0] + Self.rowY[1]) / 2)
+                if moving != nil {
+                    Text(alongside(p)).font(.caption.weight(.medium)).lineLimit(1).padding(.horizontal, 9).padding(.vertical, 3)
+                        .background(.tint.opacity(0.3), in: .capsule).fixedSize().frame(width: geo.size.width).position(x: geo.size.width / 2, y: 12)
+                        .allowsHitTesting(false)
                 }
             }
         }
@@ -37,13 +52,65 @@ struct ChainView: View {
         Text(s).font(.caption.weight(.semibold)).foregroundStyle(.secondary).frame(width: 44, height: 44)
             .background(.background, in: .rect(cornerRadius: 9)).overlay { RoundedRectangle(cornerRadius: 9).strokeBorder(.separator) }
     }
-    private func junction(_ s: Editor.Selection, _ name: String) -> some View {
-        Button { editor.selection = s } label: {
-            Circle().fill(.background).stroke(editor.selection == s ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary), lineWidth: 2.5)
-                .frame(width: 15, height: 15).padding(5).contentShape(.circle)
-        }
-        .buttonStyle(.plain).help("\(name): its place and its knobs").accessibilityLabel(name)
+    /// What path A has between the split and the merge: it plays at the same time as path B.
+    private func alongside(_ p: Preset) -> String {
+        let names = (p.split - 1..<p.merge - 1).compactMap { p.rows[0][$0] }.compactMap { editor.lib[$0.model]?.name }
+        return names.isEmpty ? "Nothing on path A plays alongside path B" : "Alongside path B: " + names.joined(separator: ", ")
     }
+    /// The split or the merge: its circle on path A and its line down to path B. Click it for its knobs, drag it sideways.
+    private func junction(_ s: Editor.Selection, _ p: Preset, _ w: CGFloat, _ hasB: Bool) -> some View {
+        let isSplit = s == .split, name = isSplit ? "Split" : "Merge", at = isSplit ? p.split : p.merge, drop = Self.rowY[1] - Self.rowY[0]
+        let isMoving = moving?.isSplit == isSplit, isLit = isMoving || (hovered == s && hasB && moving == nil), radius: CGFloat = 13
+        /// The gap between places nearest to where it was plus what the mouse moved.
+        func to(_ dx: CGFloat) -> Int { (isSplit ? editor.preset.split : editor.preset.merge) + Int((dx / w).rounded()) }
+        func go(to n: Int) { editor.edit("Move \(name)") { if isSplit { $0.setRouting(split: n) } else { $0.setRouting(merge: n) } } }
+        return ZStack(alignment: .top) {
+            if isLit { Capsule().fill(.tint).frame(width: 3, height: drop).offset(y: radius) }
+            Circle().fill(.background).stroke(editor.selection == s || isLit ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary), lineWidth: 2.5)
+                .overlay { if isLit { Image(systemName: "arrow.left.and.right").font(.system(size: 9, weight: .bold)).foregroundStyle(.tint) } }
+                .frame(width: isLit ? 20 : 15, height: isLit ? 20 : 15).frame(height: radius * 2)
+        }
+        .frame(width: 22, height: hasB ? drop + radius * 2 : radius * 2, alignment: .top)
+        // with path B empty there's nothing to move: its first block puts them around it
+        .overlay {
+            JunctionMouse(canMove: hasB, moved: { moving = Moving(isSplit: isSplit, to: to($0)) },
+                          ended: { d in moving = nil; if let d { go(to: to(d)) } else { editor.selection = s } })
+        }
+        .onHover { if $0 { hovered = s } else if hovered == s { hovered = nil } }
+        .help(hasB ? (isSplit ? "Where path B leaves path A" : "Where path B comes back") + ": drag it sideways, or click it for its knobs" : "\(name): its place and its knobs")
+        .accessibilityElement().accessibilityLabel(name).accessibilityValue(isSplit ? "before place \(at)" : "after place \(at - 1)")
+        .accessibilityAddTraits(editor.selection == s ? [.isButton, .isSelected] : .isButton).accessibilityAction { editor.selection = s }
+        .accessibilityAdjustableAction { d in if hasB { go(to: at + (d == .increment ? 1 : -1)) } }
+        .frame(height: drop + radius * 2, alignment: .top)
+    }
+}
+
+/// The mouse on the split or the merge, from AppKit as on the knobs: the places around it would take it from a gesture.
+private struct JunctionMouse: NSViewRepresentable {
+    var canMove: Bool
+    /// How far to the right of where it was pressed. `ended` gets nil after a click.
+    var moved: (CGFloat) -> Void, ended: (CGFloat?) -> Void
+
+    final class Surface: NSView {
+        var mouse: JunctionMouse? { didSet { if mouse?.canMove != oldValue?.canMove { window?.invalidateCursorRects(for: self) } } }
+        private var startX: CGFloat?, isMoving = false
+        override var mouseDownCanMoveWindow: Bool { false }
+        override func acceptsFirstMouse(for _: NSEvent?) -> Bool { true }
+        override func resetCursorRects() { if mouse?.canMove == true { addCursorRect(bounds, cursor: .resizeLeftRight) } }
+        override func mouseDown(with e: NSEvent) { startX = e.locationInWindow.x; isMoving = false }
+        override func mouseDragged(with e: NSEvent) {
+            guard let x = startX, mouse?.canMove == true, isMoving || abs(e.locationInWindow.x - x) > 3 else { return }
+            isMoving = true
+            mouse?.moved(e.locationInWindow.x - x)
+        }
+        override func mouseUp(with e: NSEvent) {
+            guard let x = startX else { return }
+            startX = nil
+            mouse?.ended(isMoving ? e.locationInWindow.x - x : nil)
+        }
+    }
+    func makeNSView(context _: Context) -> Surface { let v = Surface(); v.mouse = self; return v }
+    func updateNSView(_ v: Surface, context _: Context) { v.mouse = self }
 }
 
 /// What is dragged onto a place: a block from another one, or a model or a favorite from the browser.

@@ -80,12 +80,15 @@ through something else.
 - **Add an effect:** pick a kind on the right (Distortion, Delay, Reverb…) and drag an effect to the chain. Or click a
   place in the chain, and then the effect.
 - **Move it:** drag it to another place.
+- **Play two effects side by side:** drop one of them on the second row. Two circles mark where that path leaves and comes back:
+  drag them sideways until the other effect is between them. As you drag, the app says what plays alongside.
 - **Turn it on or off:** click it, then its power button.
 - **Change its sound:** drag its knobs. What a knob does shows on the pedal and in your ears as you turn it.
 - **Changed your mind?** ⌘Z undoes it.
 
 The effects show the name of the real pedal each one is based on, so you can look for "TS808" or "CE-1". If you prefer
-Line 6's names, turn off **View > Real Gear Names**.
+Line 6's names, turn off **View > Real Gear Names**. To see a simple icon for each kind of effect instead of the pictures, turn
+off **View > Real Gear Pictures**.
 
 The **DSP** bar tells you how much of the pedal's power the preset uses. Each effect in the list says how much it takes.
 

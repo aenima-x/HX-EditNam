@@ -22,6 +22,7 @@ import SwiftUI
         self.folder = folder
         files = folder.flatMap { try? Data(contentsOf: $0.appending(path: "models.json")) }.flatMap { try? JSONDecoder().decode([String: String].self, from: $0) } ?? [:]
     }
+    var hasPictures: Bool { !files.isEmpty }
     func image(of m: EffectModel, _ lib: ModelLibrary) -> NSImage? {
         for name in [m.monoName, m.stereoName].compactMap({ $0 }) {
             guard let shown = lib.table[name]?.display, let file = files["\(name)|\(shown)"] else { continue }
@@ -38,11 +39,11 @@ import SwiftUI
 struct ModelIcon: View {
     @Environment(Editor.self) private var editor
     let model: EffectModel, size: CGFloat
-    /// The size of the group's icon, where there is no picture.
+    /// The size of the group's icon, where there is no picture or they're turned off.
     let symbolSize: CGFloat
     var body: some View {
         Group {
-            if let i = Artwork.shared.image(of: model, editor.lib) { Image(nsImage: i).resizable().interpolation(.high).scaledToFit() }
+            if editor.realPictures, let i = Artwork.shared.image(of: model, editor.lib) { Image(nsImage: i).resizable().interpolation(.high).scaledToFit() }
             else { GroupIcon(group: model.group, size: symbolSize) }
         }
         .frame(width: size, height: size)

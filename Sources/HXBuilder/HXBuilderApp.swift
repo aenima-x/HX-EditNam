@@ -108,6 +108,7 @@ struct MenuCommands: Commands {
             Toggle("Footswitches", isOn: shows(.switches)).keyboardShortcut("k", modifiers: [.command, .shift])
             Toggle("Command Center", isOn: shows(.commands)).keyboardShortcut("k")
             Toggle("Real Gear Names", isOn: Bindable(editor).realNames)
+            if Artwork.shared.hasPictures { Toggle("Real Gear Pictures", isOn: Bindable(editor).realPictures) }
         }
     }
     private func shows(_ t: AppController.Tab) -> Binding<Bool> { Binding { app.tab == t } set: { app.tab = $0 ? t : .blocks } }

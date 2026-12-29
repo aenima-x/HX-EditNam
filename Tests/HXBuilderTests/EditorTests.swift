@@ -23,6 +23,14 @@ func place(_ path: Int, _ slot: Int) -> Preset.Place { .init(path: path, slot: s
     private func step(_ e: Editor, _ work: () -> Void) { e.undoManager!.beginUndoGrouping(); work(); e.undoManager!.endUndoGrouping() }
     private func some(_ e: Editor, _ g: ModelGroup) -> EffectModel { e.lib.models.first { $0.group == g && $0.hasMono }! }
 
+    @Test func remembersNamesAndPictures() {
+        let e = newEditor()
+        #expect(e.realNames && e.realPictures)
+        e.realPictures = false
+        let again = Editor(catalog: catalog, defaults: e.defaults)
+        #expect(again.realNames && !again.realPictures && !again.hasChanges)
+    }
+
     @Test func undoAndRedo() {
         let e = newEditor()
         e.undoManager!.groupsByEvent = false                    // a test runs within one event
@@ -921,6 +929,44 @@ extension Windows { @MainActor @Suite(.serialized) struct MouseTests {
             #expect(e.selection == .place(p))
         }
     }
+
+    /// The split and the merge, by their circles or their lines: a delay after path B's flanger ends up alongside it.
+    @Test func draggingTheSplitAndTheMerge() async throws {
+        let e = newEditor(), w = try await show(ChainView().environment(e).environment(AppController(editor: e, unit: UnitLibrary())), 880, 216)
+        defer { w.close() }
+        func drag(from x: Int, _ y: CGFloat, to: Int, holding: () throws -> Void = {}) async throws {
+            let a = 80 * CGFloat(x), b = 80 * CGFloat(to)
+            try await Task.sleep(for: .milliseconds(300))       // until what changed is drawn
+            try await mouse(w, .leftMouseDown, a, y)
+            for i in 1...5 { try await mouse(w, .leftMouseDragged, a + (b - a) * CGFloat(i) / 5, y) }
+            try await Task.sleep(for: .milliseconds(200))
+            try holding()
+            try await mouse(w, .leftMouseUp, b, y)
+        }
+        let folder = ProcessInfo.processInfo.environment["HX_PICTURES"]
+        for (g, at) in [(ModelGroup.distortion, place(0, 1)), (.modulation, place(1, 3)), (.delay, place(0, 4))] { e.put(e.lib.models.first { $0.group == g && $0.hasMono }!, at: at) }
+        e.selection = .place(place(0, 1))
+        #expect(e.preset.split == 4 && e.preset.merge == 5)
+        try await drag(from: 5, 62, to: 6) {
+            #expect(e.preset.merge == 5)                        // it goes when it's let go
+            if let folder { try NSBitmapImageRep(cgImage: #require(picture(of: w))).representation(using: .png, properties: [:])!.write(to: URL(filePath: folder).appending(path: "merge moving.png")) }
+        }
+        #expect(e.preset.split == 4 && e.preset.merge == 6 && e.selection == .place(place(0, 1)), "\(e.selection), \(e.preset.split), \(e.preset.merge)")
+        #expect(e.undoManager!.undoActionName == "Move Merge")
+        try await drag(from: 6, 62, to: 5)
+        #expect(e.preset.merge == 5)
+        // by the line, and no further than path B's block
+        try await drag(from: 4, 115, to: 2)
+        #expect(e.preset.split == 2 && e.preset.merge == 5)
+        try await drag(from: 2, 62, to: 8)
+        #expect(e.preset.split == 4 && e.preset.merge == 5)
+        try await Task.sleep(for: .milliseconds(300))
+        for (x, s) in [(4, Editor.Selection.split), (5, .merge)] {
+            try await mouse(w, .leftMouseDown, 80 * CGFloat(x), 62); try await mouse(w, .leftMouseUp, 80 * CGFloat(x), 62)
+            try await Task.sleep(for: .milliseconds(50))
+            #expect(e.selection == s, "\(e.selection), \(e.preset.split), \(e.preset.merge)")
+        }
+    }
 }
 }
 
@@ -1144,6 +1190,10 @@ extension Windows { @MainActor @Suite(.serialized) struct Pictures {
         for (name, setUp) in [
             ("main", { a in if let r = a.unit.presets.first?.id { a.open(row: r) } }),
             ("merge", { a in a.open(row: 8); a.editor.selection = .merge }),
+            ("icons", { a in                                    // with HX_ARTWORK, what Real Gear Pictures turns off
+                a.editor.new(); a.editor.realPictures = false
+                for (i, g) in [ModelGroup.distortion, .modulation, .delay, .reverb].enumerated() { a.editor.put(a.editor.lib.models.first { $0.group == g && $0.hasMono }!, at: place(0, 2 * i)) }
+            }),
             ("notice", { a in a.open(row: 10); a.editor.selection = .place(place(0, 8)) }),
             ("empty", { a in a.new() }),
             ("live", { a in a.editor.put(a.editor.lib.models.first { $0.group == .amp }!, at: place(0, 5)) }),

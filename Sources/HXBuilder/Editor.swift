@@ -17,6 +17,8 @@ import Observation
     var selection = Selection.place(Place(path: 0, slot: 0))
     /// The gear's own names, as hx-effects-nam-lite's builds show them.
     var realNames = true { didSet { defaults.set(realNames, forKey: "realNames") } }
+    /// The gear's pictures, or the icon of each kind of effect.
+    var realPictures = true { didSet { defaults.set(realPictures, forKey: "realPictures") } }
     /// Something to tell the person, shown for a moment.
     private(set) var message: Message?
     /// What the open preset had on the unit that the editor doesn't hold.
@@ -39,6 +41,7 @@ import Observation
         preset = p
         saved = p
         if defaults.object(forKey: "realNames") as? Bool == false { realNames = false }
+        if defaults.object(forKey: "realPictures") as? Bool == false { realPictures = false }
     }
 
     var lib: ModelLibrary { library(preset.firmware) }
