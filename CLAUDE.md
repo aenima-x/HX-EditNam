@@ -70,7 +70,4 @@ The project is GPL-3.0-or-later and derives from the original: keep the credits 
 Update this list as things get tested.
 
 - Opening in HX Edit an `.hlx` exported by the app.
-- Playing a preset with footswitches set in the app: "FS TEST" is stored in 32C and reads back right, but nobody has pressed them.
-- Renaming and deleting IR slots, and storing a plain IR from a `.wav` (storing a capture has been done).
-- Clearing a preset slot, which stores a preset without blocks.
 - Command Center kinds the app marks "Not checked on a unit yet" (`CommandKind.isChecked`).
