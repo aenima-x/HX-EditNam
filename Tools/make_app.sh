@@ -35,6 +35,7 @@ cat > "$app/Contents/Info.plist" <<P
 $icon
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleShortVersionString</key><string>$(cat VERSION)</string>
+<key>NSHumanReadableCopyright</key><string>By Aenima-x</string>
 <key>CFBundleVersion</key><string>$(git rev-list --count HEAD)</string>
 <key>LSMinimumSystemVersion</key><string>15.0</string>
 <key>LSApplicationCategoryType</key><string>public.app-category.music</string>
