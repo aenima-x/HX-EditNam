@@ -157,6 +157,7 @@ import Testing
         for m in lib.models {
             for k in m.knobs {
                 let values: [KnobValue] = [k.min, k.max, k.default, .number((k.min.double + k.max.double) / 2)] + (0..<4).map { _ in randomValue(k, stereo: false, &r) }
+                if k.displayType == "percent", k.min.double != 0 || k.max.double > 1.0001 { continue }    // the page shows 50% as 1%
                 for v in values where k.kind != .toggle || !v.isNumber {
                     let arg: Any = switch v { case .bool(let b): b; case .number(let d): d }
                     let theirs = try page.call("((m, k, v) => formatValue(byId[m].params.find(p => p.symbolicID === k), v))", m.id, k.id, arg)

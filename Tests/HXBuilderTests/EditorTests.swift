@@ -872,6 +872,95 @@ extension Windows { @MainActor @Suite(.serialized) struct MouseTests {
         #expect(value() == k.default.double)
     }
 
+    private struct Parameter0: View {
+        let editor: Editor, knob: Knob
+        var body: some View {
+            ParameterView(knob: knob, value: editor.preset[place(0, 0)]!.value(knob), stereo: false, color: .red, set: { editor.set($0, of: knob, at: place(0, 0)) })
+        }
+    }
+    @Test func typingAValue() async throws {
+        let e = newEditor(), m = e.lib.models.first { $0.group == .distortion && $0.hasMono }!
+        let k = m.knobs.first { $0.kind == .decimal && $0.displayType == "knob" && $0.min == .number(0) && $0.max == .number(1) }!
+        e.put(m, at: place(0, 0))
+        e.set(.number(0.123), of: k, at: place(0, 0))
+        func value() -> Double { e.preset[place(0, 0)]!.value(k).double }
+        let w = try await show(Parameter0(editor: e, knob: k), 120, 120)
+        defer { w.close() }
+        var typing: NSTextView? { w.firstResponder as? NSTextView }
+        func click(_ y: CGFloat) async throws {
+            // through the app, as its own events come
+            for t in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                NSApp.sendEvent(NSEvent.mouseEvent(with: t, location: .init(x: 60, y: 120 - y), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                                   windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!)
+                try await Task.sleep(for: .milliseconds(30))
+            }
+        }
+        func start() async throws -> NSTextView {
+            try await click(102)
+            for _ in 0..<100 where typing == nil { try await Task.sleep(for: .milliseconds(20)) }
+            return typing!
+        }
+        func ended() async throws {
+            for _ in 0..<100 where typing != nil { try await Task.sleep(for: .milliseconds(20)) }
+            #expect(typing == nil)
+        }
+        func put(_ s: String, _ t: NSTextView) { t.insertText(s, replacementRange: t.selectedRange()) }
+
+        // left as it was, it keeps the decimals that don't show
+        var t = try await start()
+        #expect(t.string == "1.2" && t.selectedRange() == NSRange(location: 0, length: 3))
+        if let folder = ProcessInfo.processInfo.environment["HX_PICTURES"], let p = picture(of: w) {
+            try NSBitmapImageRep(cgImage: p).representation(using: .png, properties: [:])!.write(to: URL(filePath: folder).appending(path: "typing.png"))
+        }
+        t.doCommand(by: #selector(NSResponder.insertNewline))
+        try await ended()
+        #expect(value() == 0.123)
+
+        t = try await start(); put("7,5", t); t.doCommand(by: #selector(NSResponder.insertNewline))
+        try await ended()
+        #expect(value() == 0.75 && e.undoManager!.undoActionName == "Change \(k.name)")
+        t = try await start(); put("2", t); t.doCommand(by: #selector(NSResponder.cancelOperation))
+        try await ended()
+        #expect(value() == 0.75)
+        t = try await start(); put("loud", t); t.doCommand(by: #selector(NSResponder.insertNewline))
+        try await ended()
+        #expect(value() == 0.75)
+        // elsewhere: the knob's name, which takes no focus
+        t = try await start(); put("3", t); try await click(12)
+        try await ended()
+        #expect(abs(value() - 0.3) < 1e-9)
+
+        // a command, as Save: kept before the command runs
+        final class Target: NSObject { var run: () -> Void = {}; @objc func go() { run() } }
+        let target = Target(), menu = NSMenu(), save = NSMenuItem(title: "Save", action: #selector(Target.go), keyEquivalent: "s")
+        var saved = 0.0
+        target.run = { saved = value() }
+        save.target = target; menu.addItem(save)
+        t = try await start(); put("4", t)
+        let key = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0, windowNumber: w.windowNumber, context: nil,
+                                   characters: "s", charactersIgnoringModifiers: "s", isARepeat: false, keyCode: 1)!
+        #expect(menu.performKeyEquivalent(with: key) && abs(saved - 0.4) < 1e-9)
+        try await ended()
+
+        // turned meanwhile from elsewhere
+        t = try await start(); put("9", t); e.set(.number(0.6), of: k, at: place(0, 0))
+        try await ended()
+        #expect(value() == 0.6)
+
+        // a digit on the knob itself, which has the focus once clicked
+        try await click(50)
+        for c in ["8", "."] {
+            w.sendEvent(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: w.windowNumber, context: nil,
+                                         characters: c, charactersIgnoringModifiers: c, isARepeat: false, keyCode: c == "8" ? 28 : 47)!)
+            for _ in 0..<100 where typing == nil { try await Task.sleep(for: .milliseconds(20)) }
+        }
+        t = typing!
+        #expect(t.string == "8." && value() == 0.6)
+        put("5", t); t.doCommand(by: #selector(NSResponder.insertNewline))
+        try await ended()
+        #expect(abs(value() - 0.85) < 1e-9)
+    }
+
     /// Anywhere in a switch's part of the unit's picture, with the rings lit, which are drawn over all of it.
     @Test func pickingAFootswitch() async throws {
         let e = newEditor(), a = AppController(editor: e, unit: UnitLibrary()), size = UnitPicture.size, blank = NSImage(size: .init(width: 760, height: 514))

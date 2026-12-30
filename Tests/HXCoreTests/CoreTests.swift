@@ -118,6 +118,63 @@ import Testing
     }
 }
 
+@Suite struct TypedValueTests {
+    /// Typing back what any knob shows gives what it shows, or the word for an end it was that close to: "0.0" is "Off".
+    @Test func whatIsShownCanBeTyped() throws {
+        var seen = 0
+        for fw in Firmware.allCases {
+            let knobs = libraries[fw]!.models.flatMap(\.knobs) + Preset.splitKnobs + Preset.mergeKnobs
+            for k in knobs where k.kind != .toggle && !k.picksIR {
+                for stereo in [false, true] {
+                    let lo = k.min.double, hi = k.maximum(stereo: stereo).double
+                    for f in [0, 0.004, 0.11, 0.37, 0.5, 0.63, 0.92, 1] {
+                        var v = lo + (hi - lo) * f
+                        if k.kind == .whole { v = v.rounded() }
+                        let text = k.text(.number(v)), typed = k.value(typed: text, now: .number(v), stereo: stereo)
+                        let near = abs((typed?.double ?? .infinity) - v) <= (hi - lo) * 0.005
+                        #expect(typed.map(k.text) == text || (f == 0.004 && near), "\(fw) \(k.id) \(k.displayType) \(v)")
+                        seen += 1
+                    }
+                }
+            }
+        }
+        #expect(seen > 10_000)
+    }
+
+    @Test func percentagesPastTheUsualEnds() throws {
+        let m = libraries[.stock]!.models.flatMap(\.knobs).filter { $0.displayType == "percent" }
+        let both = try #require(m.first { $0.min.double == -1 }), double = try #require(m.first { $0.max.double == 2 })
+        #expect(both.text(.number(-0.26)) == "-26%" && both.value(typed: "-26", now: .number(0), stereo: false)?.double == -0.26)
+        #expect(double.text(.number(1.5)) == "150%" && double.value(typed: "150%", now: .number(0), stereo: true)?.double == 1.5)
+    }
+
+    @Test func waysOfTyping() throws {
+        func knob(_ type: String, _ lo: Double, _ hi: Double) throws -> Knob {
+            let m = libraries[.amps]!.models.flatMap(\.knobs)
+            return try #require(m.first { $0.displayType == type && $0.kind == .decimal && $0.min.double == lo && $0.max.double == hi && $0.minString == nil && $0.maxString == nil })
+        }
+        /// To nine decimals: 35 hundredths aren't quite 0.35.
+        func typed(_ k: Knob, _ s: String, now: Double) -> Double? { k.value(typed: s, now: .number(now), stereo: false).map { ($0.double * 1e9).rounded() / 1e9 } }
+        let drive = try knob("knob", 0, 1), mix = try knob("percent", 0, 1)
+        #expect(typed(drive, "7.5", now: 0) == 0.75 && typed(drive, " 7,5 ", now: 0) == 0.75 && typed(drive, ".5", now: 0) == 0.05)
+        #expect(typed(drive, "15", now: 0) == 1 && typed(drive, "-3", now: 0.5) == 0)                       // the ends
+        #expect(typed(mix, "35", now: 0) == 0.35 && typed(mix, "35 %", now: 0) == 0.35)
+        for s in ["", "abc", "1.2.3", "5 dB", "nan", "inf", "0x10", "--3", "1e3"] { #expect(typed(mix, s, now: 0.5) == nil, "\(s)") }
+
+        var hz = mix; hz.displayType = "hz"; hz.min = .number(500); hz.max = .number(20_000)
+        #expect(typed(hz, "3", now: 5000) == 3000 && typed(hz, "800", now: 5000) == 800 && typed(hz, "2.5k", now: 600) == 2500)
+        #expect(typed(hz, "700", now: 600) == 700 && typed(hz, "3", now: 600) == 3000 && typed(hz, "900Hz", now: 5000) == 900)
+        var time = mix; time.displayType = "time"; time.min = .number(0); time.max = .number(8)
+        #expect(typed(time, "350", now: 0.5) == 0.35 && typed(time, "350", now: 2) == 0.35 && typed(time, "1.5", now: 2) == 1.5 && typed(time, "2 s", now: 0.5) == 2)
+        var pan = mix; pan.displayType = "pan"
+        for (s, now, v) in [("30", 0.5, 0.65), ("30", 0.2, 0.35), ("+30", 0.2, 0.65), ("-30", 0.8, 0.35), ("L30", 0.8, 0.35), ("30 r", 0.2, 0.65),
+                            ("Right 100", 0.2, 1), ("left 250", 0.5, 0), ("center", 0.2, 0.5), ("0", 0.2, 0.5)] {
+            #expect(typed(pan, s, now: now) == v, "\(s) at \(now)")
+        }
+        #expect(typed(pan, "left", now: 0.5) == nil && typed(pan, "up 3", now: 0.5) == nil)
+    }
+}
+
 @Suite struct KeepingTests {
     private let lib = libraries[.amps]!
     private func preset() throws -> (Preset, PresetBlob) {

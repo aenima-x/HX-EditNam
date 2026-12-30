@@ -25,11 +25,11 @@ struct Dial: View {
     }
 }
 
-/// Drag up and down (Shift: fine), arrow keys, double-click for the default.
+/// Drag up and down (Shift: fine), arrow keys, double-click for the default. A digit starts typing a value.
 struct KnobControl: View {
     let knob: Knob, value: Double, stereo: Bool, color: Color
     let set: (KnobValue) -> Void
-    var began: () -> Void = {}, ended: () -> Void = {}
+    var began: () -> Void = {}, ended: () -> Void = {}, typed: (String) -> Void = { _ in }
     /// Where a drag has got to, before rounding to a whole number.
     @State private var dragged = 0.0
     @FocusState private var focused: Bool
@@ -60,11 +60,16 @@ struct KnobControl: View {
                 }
                 return .handled
             }
+            .onKeyPress(characters: .init(charactersIn: "0123456789.,-+"), phases: .down) { p in
+                guard p.modifiers.isDisjoint(with: [.command, .control, .option]) else { return .ignored }
+                typed(p.characters)
+                return .handled
+            }
             .accessibilityElement()
             .accessibilityLabel(knob.name)
             .accessibilityValue(knob.text(.number(value)))
             .accessibilityAdjustableAction { step($0 == .increment ? 1 : -1, fine: false) }
-            .help("Drag up or down (Shift for fine steps). Double-click for the default.")
+            .help("Drag up or down (Shift for fine steps), or type a value. Double-click for the default.")
     }
     private func step(_ n: Double, fine: Bool) { put(value + n * (knob.kind == .whole ? 1 : span / (fine ? 1000 : 100))) }
     private func put(_ v: Double) {
@@ -124,6 +129,7 @@ struct ParameterView: View {
     let knob: Knob, value: KnobValue, stereo: Bool, color: Color
     let set: (KnobValue) -> Void
     var began: () -> Void = {}, ended: () -> Void = {}
+    @State private var typing: Typing?
 
     private var choices: ClosedRange<Int>? {
         guard knob.kind == .whole else { return nil }
@@ -146,8 +152,8 @@ struct ParameterView: View {
                 .labelsHidden().frame(height: 58)
                 noValue
             } else {
-                KnobControl(knob: knob, value: value.double, stereo: stereo, color: color, set: set, began: began, ended: ended)
-                Text(knob.text(value)).font(.callout.monospacedDigit().weight(.semibold)).lineLimit(1)
+                KnobControl(knob: knob, value: value.double, stereo: stereo, color: color, set: set, began: began, ended: ended) { typing = Typing(text: $0, isSelected: false) }
+                ValueText(knob: knob, value: value, stereo: stereo, typing: $typing, set: set)
             }
         }
         .frame(maxWidth: .infinity)

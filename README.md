@@ -83,7 +83,8 @@ through something else.
 - **Play two effects side by side:** drop one of them on the second row. Two circles mark where that path leaves and comes back:
   drag them sideways until the other effect is between them. As you drag, the app says what plays alongside.
 - **Turn it on or off:** click it, then its power button.
-- **Change its sound:** drag its knobs. What a knob does shows on the pedal and in your ears as you turn it.
+- **Change its sound:** drag its knobs. What a knob does shows on the pedal and in your ears as you turn it. For an exact value,
+  click the number under the knob, type yours and press Return.
 - **Changed your mind?** ⌘Z undoes it.
 
 The effects show the name of the real pedal each one is based on, so you can look for "TS808" or "CE-1". If you prefer

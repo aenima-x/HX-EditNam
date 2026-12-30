@@ -259,6 +259,7 @@ struct RangeSlider: View {
     @Environment(Editor.self) private var editor
     let title: String, knob: Knob, stereo: Bool, value: KnobValue
     let set: (KnobValue) -> Void
+    @State private var typing: Typing?
     var body: some View {
         let lo = knob.min.double, hi = max(lo + 0.0001, knob.maximum(stereo: stereo).double)
         HStack {
@@ -267,7 +268,9 @@ struct RangeSlider: View {
                 if $0 { editor.beginDrag() } else { editor.endDrag("Change Controller") }
             }
             .labelsHidden().accessibilityLabel(title)
-            Text(knob.text(value)).font(.callout.monospacedDigit()).frame(width: 70, alignment: .trailing).lineLimit(1)
+            ValueText(knob: knob, value: value, stereo: stereo, typing: $typing, font: .monospacedDigitSystemFont(ofSize: 12, weight: .regular),
+                      alignment: .trailing, set: set)
+                .frame(width: 76)
         }
     }
 }

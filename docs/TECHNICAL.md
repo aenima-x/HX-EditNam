@@ -64,7 +64,7 @@ runs: a preset for another build can lock it up.
 | `Switches` | What the footswitches do, and their colours |
 | `HelixPreset` | HX Edit's `.hlx` files, both ways |
 | `NAMCapture` | A NAM A2 Lite capture as an IR slot's samples (`web/nam2ir-core.js`) |
-| `KnobFormat` | Knob values as the unit shows them |
+| `KnobFormat` | Knob values as the unit shows them, and read back when typed |
 | `HXUSB/USBDevice`, `Channel` | The unit's data interface (IOUSBHost), and the two connections over it (`web/flasher.js`) |
 | `HXUSB/UnitSession`, `HXUnit` | The requests to the unit; one session at a time, with a pause between them |
 | `HXUSB/Sending` | Storing a preset in a slot: the checks before it, the copy of what it replaces, and reading it back |
@@ -78,7 +78,7 @@ runs: a preset for another build can lock it up.
 | `HXBuilder/Favorites` | Blocks kept with their settings, in a file on the Mac |
 | `HXBuilder/IRLibrary`, `IRWindow` | The IR slots, and your own files in them |
 | `HXBuilder/Tone3000`, `TonePage`, `ToneWindow` | TONE3000's sign-in and tones, its own pages, and its window |
-| `HXBuilder/*View`, `BlockEditor`, `ModelBrowser` | The window, and the sheets for sending (`SendView`), for the unit's firmware (`FirmwareView`) and for the unit's settings (`SettingsView`) |
+| `HXBuilder/*View`, `ValueText`, `BlockEditor`, `ModelBrowser` | The window, and the sheets for sending (`SendView`), for the unit's firmware (`FirmwareView`) and for the unit's settings (`SettingsView`) |
 
 Quitting waits for a reading to end properly, or for a preset to arrive: cut off halfway, the unit's USB can get stuck, or
 a slot damaged.
@@ -284,6 +284,8 @@ After changing `fw-catalog.js`, `fair-costs.js` or `real-names.js`, run `node To
   "cannot change ... in place" when the current snapshot's value is -1 to -32.
 - Placing a stereo block checks its stereo DSP load. The page checks the mono one.
 - Controllers are numbered in the knobs' order, not in the order they were added.
+- Percentages that go below 0% or up to 200% (Deluxe Phaser's Feedback, Stereo Imager's Width, Stutter Edit's Speed) show as such.
+  The page shows 50% as 1%.
 
 - A preset read from the unit keeps what the page drops: an expression pedal turning a block on and off, FX Loop 2's Trails
   switch, footswitch labels, colours, order and momentary switches, and commands whose settings are in section 2 alone.
