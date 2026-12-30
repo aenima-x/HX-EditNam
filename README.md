@@ -180,10 +180,11 @@ only the IRs.)
 ![The TONE3000 window](docs/images/tone3000.png)
 
 [TONE3000](https://www.tone3000.com) is a huge library of captures shared by players. Open it with **Unit > Captures from
-TONE3000…**, or from the list of IRs and captures. Sign in with your account, and you'll see your favorite tones, the ones
-you've downloaded, and what's new and popular.
+TONE3000…**, or from the list of IRs and captures. Sign in with your account: on the left you'll see your favorite tones, the ones
+you've downloaded, and what's new and popular, and on the right TONE3000 itself, to search and to listen.
 
-1. To hear what a tone sounds like, click **Listen on TONE3000**, which opens its page.
+1. Look around in TONE3000, and mark the tones you like as favorites: they show up in your list. Click one there to see its captures.
+   **Back to TONE3000** takes you to where you were.
 2. Click **Save** next to a capture to put it on your pedal. It goes to the first empty place, or to the one you choose.
 3. Add **NAM A2 Lite** to a preset, and pick the capture under **Model**.
 

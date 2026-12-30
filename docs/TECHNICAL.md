@@ -20,8 +20,8 @@ Tools/make_app.sh        # builds build/HX-Effects Editor.app
 
 ```bash
 Tools/make_release.sh          # a zip for Apple and Intel Macs, in build/release
-git tag -a v1.0.5 -m "HX-Effects Editor 1.0.5" && git push origin main v1.0.5
-gh release create v1.0.5 build/release/HX-Effects-Editor-1.0.5.zip --title "HX-Effects Editor 1.0.5" --notes-file notes.md
+git tag -a v1.0.6 -m "HX-Effects Editor 1.0.6" && git push origin main v1.0.6
+gh release create v1.0.6 build/release/HX-Effects-Editor-1.0.6.zip --title "HX-Effects Editor 1.0.6" --notes-file notes.md
 ```
 
 The app is signed without an Apple Developer account, so a Mac that downloads it asks once before opening it.
@@ -77,7 +77,7 @@ runs: a preset for another build can lock it up.
 | `HXBuilder/AppController` | Opening, saving, backing up, and the draft kept between launches |
 | `HXBuilder/Favorites` | Blocks kept with their settings, in a file on the Mac |
 | `HXBuilder/IRLibrary`, `IRWindow` | The IR slots, and your own files in them |
-| `HXBuilder/Tone3000`, `ToneWindow` | TONE3000's sign-in and tones, and its window |
+| `HXBuilder/Tone3000`, `TonePage`, `ToneWindow` | TONE3000's sign-in and tones, its own pages, and its window |
 | `HXBuilder/*View`, `BlockEditor`, `ModelBrowser` | The window, and the sheets for sending (`SendView`), for the unit's firmware (`FirmwareView`) and for the unit's settings (`SettingsView`) |
 
 Quitting waits for a reading to end properly, or for a preset to arrive: cut off halfway, the unit's USB can get stuck, or
@@ -200,7 +200,13 @@ How they are made, from 44 of an HX Effects and some 2,000 of its siblings (not 
 Unit > Captures from TONE3000 (⌘T), after `tools/audition/`. It needs a publishable key (`t3k_pub_…`) from your own TONE3000
 settings, with `hx-preset-builder://callback` as redirect address if it asks for one. Never put a secret key in the app.
 
-- Sign-in is TONE3000's page, in the system's sign-in window; the tokens are kept in the Keychain. An app built again is
+- Signing in and picking a tone are TONE3000's own pages (its Select flow), shown beside the list as soon as the window opens (`TonePage`). A tone opened from the list
+  takes the page's place, and the page waits as it was. The list is read again when the mouse gets to it, for what was just favorited in the
+  page: at most every 3 seconds. The pages come back by going to
+  the redirect address, which only that page answers. Its cookies are kept by WebKit, apart from Safari's; Sign Out clears them.
+  Up to 1.0.5 it was the system's sign-in window (`ASWebAuthenticationSession`): macOS shows those one at a time, and one left open when
+  the app quit kept every later one from coming up.
+- The tokens are kept in the Keychain. An app built again is
   another one to the Keychain, so macOS may ask once more.
 - Save converts a capture and stores it in the first empty slot from 1 to 21, or in the one picked. It asks before replacing
   anything, and what is replaced goes to the Replaced Presets folder as a `.wav` that HX Edit imports. There is no listening on

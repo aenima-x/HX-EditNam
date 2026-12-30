@@ -1309,6 +1309,15 @@ extension Windows { @MainActor @Suite(.serialized) struct Pictures {
             w.orderFrontRegardless()
             try await Task.sleep(for: .seconds(1.5))
             try NSBitmapImageRep(cgImage: try #require(picture(of: w))).representation(using: .png, properties: [:])!.write(to: dir.appending(path: signedIn ? "tones.png" : "welcome.png"))
+            // its own page: a made-up one, or none
+            let page = Data("<body style='background:#111;color:#eee;font:20px system-ui;padding:40px'><h1>A made-up page</h1>Tones go here.".utf8).base64EncodedString()
+            t.tones.leave()
+            t.opens = URL(string: signedIn ? "data:text/html;base64,\(page)" : "https://127.0.0.1:49151/")
+            let browsing = Task { await t.tones.browse() }
+            try await Task.sleep(for: .seconds(2))
+            try NSBitmapImageRep(cgImage: try #require(picture(of: w))).representation(using: .png, properties: [:])!.write(to: dir.appending(path: signedIn ? "tones page.png" : "tones no page.png"))
+            t.tones.page.close()
+            await browsing.value
             w.close()
         }
         let (a, u, folder) = try await start(), nam = try NAMCapture(file: madeUpCapture(seed: 1)).samples(matched: false)

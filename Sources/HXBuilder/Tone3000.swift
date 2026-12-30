@@ -1,12 +1,10 @@
 import AppKit
-import AuthenticationServices
 import CryptoKit
 import Foundation
 import HXCore
 import HXUSB
 import Observation
 import Security
-import Synchronization
 
 /// TONE3000 (https://www.tone3000.com/api): sign-in in its own page, the person's tones, and their captures. Nothing is
 /// kept on the Mac but the sign-in, in the Keychain.
@@ -25,7 +23,7 @@ import Synchronization
     private var refreshing: Task<Void, Error>?
 
     init(key: @escaping () -> String, store: Store = .keychain, fetch: @escaping (URLRequest) async throws -> (Data, URLResponse) = { try await URLSession.shared.data(for: $0) },
-         browse: @escaping @MainActor (URL) async throws -> URL = { try await SignInWindow().open($0) }) {
+         browse: @escaping @MainActor (URL) async throws -> URL) {
         self.key = key; self.store = store; self.fetch = fetch; self.browse = browse
         tokens = store.load().flatMap { try? JSONDecoder().decode(Tokens.self, from: $0) }
     }
@@ -36,16 +34,15 @@ import Synchronization
         store.save(t.flatMap { try? JSONEncoder().encode($0) })
     }
 
-    /// TONE3000's Select page: sign-in, its tone browser, and back with the tone picked. nil: none was, or it was closed.
+    /// TONE3000's Select page: sign-in, its tone browser, and back with the tone picked. nil: none was.
     func select() async throws -> Int? {
         guard !key().isEmpty else { throw Failure("TONE3000 needs a key first.") }
         let verifier = Self.random(32), state = Self.random(16)
         var c = URLComponents(url: Self.api.appending(path: "oauth/authorize"), resolvingAgainstBaseURL: false)!
         c.queryItems = [("client_id", key()), ("redirect_uri", Self.redirect), ("response_type", "code"), ("state", state), ("code_challenge_method", "S256"),
                         ("code_challenge", Self.base64URL(Data(SHA256.hash(data: Data(verifier.utf8))))), ("prompt", "select_tone"), ("format", "nam"),
-                        ("architecture", "2"), ("menubar", "true"), ("preview", "true")].map { URLQueryItem(name: $0.0, value: $0.1) }
-        let back: URL
-        do { back = try await browse(c.url!) } catch let e as ASWebAuthenticationSessionError where e.code == .canceledLogin { return nil }
+                        ("architecture", "2"), ("preview", "true")].map { URLQueryItem(name: $0.0, value: $0.1) }
+        let back = try await browse(c.url!)
         let q = Dictionary((URLComponents(url: back, resolvingAgainstBaseURL: false)?.queryItems ?? []).map { ($0.name, $0.value ?? "") }, uniquingKeysWith: { a, _ in a })
         guard q["state"] == state else { throw Failure("TONE3000's answer didn't match this sign-in. Try again.") }
         if let e = q["error"] { throw Failure("TONE3000: \(q["error_description"] ?? e)") }
@@ -120,31 +117,6 @@ extension ToneService.Store {
     }()
 }
 
-/// The system's own sign-in window: the app never sees the password.
-@MainActor private final class SignInWindow: NSObject, ASWebAuthenticationPresentationContextProviding {
-    private var session: ASWebAuthenticationSession?
-    func open(_ url: URL) async throws -> URL {
-        defer { session = nil }
-        return try await withCheckedThrowingContinuation { answer in
-            let done = Once(answer)
-            let s = ASWebAuthenticationSession(url: url, callback: .customScheme(ToneService.scheme)) { @Sendable back, error in
-                done.resume(with: back.map { .success($0) } ?? .failure(error ?? ToneService.Failure("The sign-in window closed.")))
-            }
-            s.presentationContextProvider = self
-            session = s
-            if !s.start() { done.resume(with: .failure(ToneService.Failure("The sign-in window didn't open."))) }
-        }
-    }
-    func presentationAnchor(for _: ASWebAuthenticationSession) -> ASPresentationAnchor { NSApp.keyWindow ?? NSApp.windows.first ?? ASPresentationAnchor() }
-}
-
-/// Whichever answer comes first.
-private final class Once: Sendable {
-    private let waiting: Mutex<CheckedContinuation<URL, Error>?>
-    init(_ c: CheckedContinuation<URL, Error>) { waiting = Mutex(c) }
-    func resume(with r: Result<URL, Error>) { waiting.withLock { c in defer { c = nil }; return c }?.resume(with: r) }
-}
-
 /// What it sends, as far as the app uses it.
 struct Tone: Decodable, Identifiable, Equatable {
     struct User: Decodable, Equatable { var username: String?, avatar_url: String? }
@@ -196,6 +168,12 @@ struct Page<T: Decodable>: Decodable { var data: [T]? }
     @ObservationIgnored private var converted: [Int: (samples: [UInt8], warning: String?)] = [:]
     /// Told the MD5 of each capture that goes to the unit.
     @ObservationIgnored var willSave: (String) -> Void = { _ in }
+    /// TONE3000's own pages. One that is open stays where it was while a tone is looked at.
+    let page = TonePage()
+    private var isBrowsing = false
+    /// The page is in front, and not a tone.
+    var showsPage: Bool { isBrowsing && page.web != nil }
+    @ObservationIgnored private var listed = ContinuousClock.now
     @ObservationIgnored private let service: ToneService
     @ObservationIgnored private let unit: UnitLibrary
     @ObservationIgnored private let folder: URL?
@@ -210,7 +188,7 @@ struct Page<T: Decodable>: Decodable { var data: [T]? }
 
     init(unit: UnitLibrary, folder: URL?, defaults: UserDefaults = .standard, service: ToneService? = nil) {
         self.unit = unit; self.folder = folder; self.defaults = defaults
-        self.service = service ?? ToneService(key: { defaults.string(forKey: "tone3000Key") ?? "" })
+        self.service = service ?? ToneService(key: { defaults.string(forKey: "tone3000Key") ?? "" }, browse: page.open)
         key = defaults.string(forKey: "tone3000Key") ?? ""
         isSignedIn = self.service.isSignedIn
     }
@@ -230,7 +208,11 @@ struct Page<T: Decodable>: Decodable { var data: [T]? }
         defaults.set(k, forKey: "tone3000Key")
         say("")
     }
+    /// Shows TONE3000's page: the one that is open, or a new one until a tone is picked in it.
     func browse() async {
+        isBrowsing = true
+        page.isQuiet = false
+        guard page.web == nil else { return }
         do {
             let was = isSignedIn, picked = try await service.select()
             isSignedIn = service.isSignedIn
@@ -239,8 +221,20 @@ struct Page<T: Decodable>: Decodable { var data: [T]? }
             if let picked, isSignedIn { await open(picked) }
         } catch { tell(error) }
     }
+    /// The window opens with TONE3000's page beside the list, unless a tone is open.
+    func arrive() async {
+        guard isSignedIn else { return }
+        if tone == nil { Task { await browse() } }
+        await start()
+    }
+    func leave() {
+        page.close()
+        tone = nil; captures = []
+    }
     func signOut() {
+        page.close()
         service.signOut()
+        TonePage.forget()
         isSignedIn = false; user = nil; tones = []; tone = nil; captures = []
         say("")
     }
@@ -252,11 +246,24 @@ struct Page<T: Decodable>: Decodable { var data: [T]? }
     func show(_ t: Tab) async {
         tab = t; tones = nil
         do {
-            let p: Page<Tone> = try await service.get("tones/\(t.rawValue)", t == .trending || t == .latest ? [:] : ["page_size": "50"])
-            if tab == t { tones = (p.data ?? []).filter(\.isUsable) }
+            let l = try await list(t)
+            if tab == t { tones = l }
         } catch { if tab == t { tones = []; tell(error) } }
     }
+    private func list(_ t: Tab) async throws -> [Tone] {
+        listed = .now
+        let p: Page<Tone> = try await service.get("tones/\(t.rawValue)", t == .trending || t == .latest ? [:] : ["page_size": "50"])
+        return (p.data ?? []).filter(\.isUsable)
+    }
+    /// Brings the list up to date with what was done in the page, such as a new favorite. Not more than once every few seconds.
+    func refresh() async {
+        guard isSignedIn, page.web != nil, tones != nil, listed.duration(to: .now) > .seconds(3) else { return }
+        let t = tab
+        if let l = try? await list(t), tab == t, tones != nil { tones = l }
+    }
     func open(_ id: Int) async {
+        isBrowsing = false
+        page.isQuiet = true
         captures = nil
         do {
             let t: Tone = try await service.get("tones/\(id)")

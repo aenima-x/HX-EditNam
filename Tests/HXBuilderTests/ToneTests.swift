@@ -14,6 +14,8 @@ import Testing
     var answers: [String: (Int, String)] = [:]
     /// What the sign-in page comes back with, but for the state.
     var comesBack = "code=abc&tone_id=7", state: String?
+    /// A made-up page to open in the app's own view.
+    var opens: URL?
     var asked: [String] = [], says = true
     private(set) var service: ToneService!
     private(set) var tones: ToneLibrary!
@@ -35,6 +37,7 @@ import Testing
             let (n, body) = self.answers[r.url!.path().replacing("/api/v1", with: "")] ?? (404, "")
             return (Data(body.utf8), HTTPURLResponse(url: r.url!, statusCode: n, httpVersion: nil, headerFields: nil)!)
         } browse: { url in
+            if let u = self.opens { return try await self.tones.page.open(u) }
             self.authorize = Dictionary(uniqueKeysWithValues: URLComponents(url: url, resolvingAgainstBaseURL: false)!.queryItems!.map { ($0.name, $0.value!) })
             return URL(string: "\(ToneService.redirect)?\(self.comesBack)&state=\(self.state ?? self.authorize["state"]!)")!
         }
@@ -48,6 +51,7 @@ import Testing
     @Test func signsInAndOpensThePick() async throws {
         let t = try await ToneSetUp(signedIn: false), l = t.tones!
         #expect(!l.isSignedIn)
+        #expect(t.tones.page.web == nil)
         await l.browse()
         #expect(l.isSignedIn && l.tone?.id == 7 && l.captures?.count == 3 && l.user?.username == "me" && !l.isProblem)
         #expect(l.tones?.map(\.id) == [7])                      // only what the unit can play
@@ -64,6 +68,70 @@ import Testing
         t.state = "other"
         await t.tones.browse()
         #expect(!t.tones.isSignedIn && t.tones.isProblem && t.requests.isEmpty)
+    }
+
+    /// TONE3000's page is shown in the app, and comes back by going to the app's address.
+    @Test func thePageComesBack() async throws {
+        func eventually(_ done: () -> Bool) async throws {
+            for _ in 0..<1000 where !done() { try await Task.sleep(for: .milliseconds(10)) }
+            try #require(done())
+        }
+        func site(_ script: String) -> URL { URL(string: "data:text/html;base64," + Data("<h1>Made up</h1><script>\(script)</script>".utf8).base64EncodedString())! }
+        let p = TonePage(), back = "\(ToneService.redirect)?code=abc&tone_id=7"
+        #expect(try await p.open(site("location.href = '\(back)'")).absoluteString == back)
+        #expect(p.web == nil)
+        // closed, or opened again: the one before ends
+        let first = Task { try await p.open(site("")) }
+        try await eventually { p.web != nil && !p.isLoading }
+        let old = p.web, second = Task { try await p.open(site("")) }
+        await #expect(throws: CancellationError.self) { try await first.value }
+        try await eventually { p.web != nil && p.web !== old }
+        p.close()
+        await #expect(throws: CancellationError.self) { try await second.value }
+        #expect(p.web == nil)
+        // nobody answers at this address
+        let none = Task { try await p.open(URL(string: "https://127.0.0.1:49151/")!) }
+        try await eventually { p.problem != nil }
+        p.close()
+        _ = await none.result
+        #expect(p.problem == nil)
+    }
+
+    /// The page waits where it was while a tone is looked at, and the list takes what was done in it.
+    @Test func thePageStaysBesideTheList() async throws {
+        func eventually(_ done: () -> Bool) async throws {
+            for _ in 0..<1000 where !done() { try await Task.sleep(for: .milliseconds(10)) }
+            try #require(done())
+        }
+        let t = try await ToneSetUp(), l = t.tones!
+        t.opens = URL(string: "data:text/html,<h1>Made up</h1>")
+        await l.arrive()                                            // the window opens
+        try await eventually { l.showsPage && !l.page.isLoading }
+        let web = l.page.web, before = t.answers["/tones/favorited"]!.1
+        await l.open(7)
+        #expect(!l.showsPage && l.tone?.id == 7 && l.captures?.count == 3 && l.page.web === web)
+        await l.browse()
+        #expect(l.showsPage && l.page.web === web && l.tone?.id == 7)
+        t.answers["/tones/favorited"]!.1 = before.replacing(#""id":8,"title":"An IR","format":"ir""#, with: #""id":8,"title":"New","format":"nam""#)
+        await l.refresh()
+        try await Task.sleep(for: .seconds(3.1))
+        await l.refresh()
+        #expect(l.tones?.map(\.id) == [7, 8])
+        #expect(t.bearer("/tones/favorited").count == 2)            // the first came too soon after the list
+        l.leave()                                                   // and closes
+        #expect(!l.showsPage && l.page.web == nil && !l.isProblem && l.tone == nil)
+        await l.refresh()
+        #expect(t.bearer("/tones/favorited").count == 2)
+    }
+
+    @Test func wherePagesGo() {
+        func way(_ s: String, link: Bool = false, whole: Bool = true) -> TonePage.Way { TonePage.way(to: URL(string: s)!, isLink: link, isWhole: whole) }
+        #expect(way("https://www.tone3000.com/tones/7", link: true) == .show && way("https://tone3000.com") == .show)
+        #expect(way("hx-preset-builder://callback?code=1") == .comeBack && way("hx-preset-builder://callback?code=1", whole: false) == .nowhere)
+        #expect(way("https://www.youtube.com/x", link: true) == .browser && way("https://nottone3000.com", link: true) == .browser)
+        #expect(way("https://sign-in.example") == .show)            // sent there by the page itself
+        #expect(way("http://www.tone3000.com") == .nowhere && way("file:///etc/hosts", link: true) == .nowhere && way("mailto:a@example.com", link: true) == .nowhere)
+        #expect(way("https://player.example", whole: false) == .show)
     }
 
     @Test func staysSignedInUnlessToldOtherwise() async throws {

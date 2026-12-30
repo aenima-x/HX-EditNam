@@ -7,7 +7,7 @@ struct ToneWindow: View {
     @Environment(ToneLibrary.self) private var tones
     static let id = "tone3000"
     /// The window's only size: everything fits, but for long lists, which scroll.
-    static let size = CGSize(width: 1000, height: 720)
+    static let size = CGSize(width: 1180, height: 720)
 
     var body: some View {
         Group {
@@ -15,9 +15,9 @@ struct ToneWindow: View {
                 HStack(spacing: 0) {
                     ToneList().frame(width: 340)
                     Divider()
-                    ToneDetail().frame(maxWidth: .infinity, maxHeight: .infinity)
+                    Group { if tones.showsPage { TonePageView(page: tones.page, canClose: false) } else { ToneDetail() } }.frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
-            } else { Welcome() }
+            } else if tones.showsPage { TonePageView(page: tones.page) } else { Welcome() }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             HStack {
@@ -30,7 +30,8 @@ struct ToneWindow: View {
             .font(.caption).padding(.horizontal, 14).padding(.vertical, 8).background(.bar)
         }
         .frame(width: Self.size.width, height: Self.size.height)
-        .task { await tones.start() }
+        .task { await tones.arrive() }
+        .onDisappear { tones.leave() }
     }
 }
 
@@ -93,11 +94,13 @@ private struct ToneList: View {
             HStack {
                 Picker("Show", selection: Binding { tones.tab } set: { t in Task { await tones.show(t) } }) { ForEach(ToneLibrary.Tab.allCases) { Text($0.name).tag($0) } }
                     .labelsHidden().fixedSize()
+                Button("Load Again", systemImage: "arrow.clockwise") { Task { await tones.show(tones.tab) } }
+                    .labelStyle(.iconOnly).buttonStyle(.borderless).help("Load this list again")
                 Spacer()
-                Button("Browse TONE3000") { Task { await tones.browse() } }
+                Button(tones.page.web == nil || tones.showsPage ? "Browse TONE3000" : "Back to TONE3000") { Task { await tones.browse() } }.disabled(tones.showsPage)
             }
             .padding(12)
-            List(selection: Binding { tones.tone?.id } set: { id in if let id { Task { await tones.open(id) } } }) {
+            List(selection: Binding { tones.showsPage ? nil : tones.tone?.id } set: { id in if let id { Task { await tones.open(id) } } }) {
                 ForEach(tones.tones ?? []) { t in
                     HStack(spacing: 10) {
                         Cover(tone: t, size: 48)
@@ -114,6 +117,8 @@ private struct ToneList: View {
                     ContentUnavailableView("No NAM Tones Here", systemImage: "waveform", description: Text("Favorite some on TONE3000, or browse it."))
                 }
             }
+            // one just favorited in the page is there by the time it is looked for
+            .onHover { if $0 { Task { await tones.refresh() } } }
         }
     }
 }
@@ -156,7 +161,9 @@ private struct ToneDetail: View {
                 .padding(16)
             }
         } else {
-            ContentUnavailableView("Pick a Tone", systemImage: "waveform", description: Text("Yours are on the left. Browse TONE3000 has them all."))
+            ContentUnavailableView {
+                Label("Pick a Tone", systemImage: "waveform")
+            } description: { Text("Yours are on the left. Browse TONE3000 has them all.") } actions: { if !tones.status.isEmpty { StatusLine() } }
         }
     }
     private func row(_ c: ToneCapture) -> some View {
