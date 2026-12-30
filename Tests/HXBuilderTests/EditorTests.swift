@@ -457,6 +457,56 @@ func place(_ path: Int, _ slot: Int) -> Preset.Place { .init(path: path, slot: s
         #expect(!u.requests.contains(30) && !u.requests.contains(41) && u.problems == [])      // nothing of it was sent back
     }
 
+    /// A whammy that EXP 1 moves, and turns on as it leaves the heel, wherever the pedal is while it's set up, applied and saved.
+    @Test(arguments: [0.0, 0.8]) func aBlockOnAPedal(_ start: Double) async throws {
+        let (a, u, folder) = try await live(), e = a.editor, at = place(0, 4)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        a.confirmApplying = { _ in true }
+        u.pedal = start
+        let whammy = e.lib.models.first { $0.monoName == "HD2_PitchPitchWhamMono" }!, k = whammy.knobs.first { $0.id == "Pedal" }!
+        func plays() throws -> Bool { try PresetBlob(u.playingBytes).body()[0]![22]![5]![20]![10] == .bool(true) }
+        /// On only as it's pushed; the editor shows it, and none of it is a change.
+        func check(_ what: String, pushed: Bool, unsaved: Bool = false) async throws {
+            for x in [0.9, 0.02, 1, 0] {
+                u.pedal = x
+                #expect(try plays() == ((x > 0.05) == pushed), "\(what) at \(x)")
+                try await wait("\(what), \(x) shown") { abs(e.preset[at]!.value(k).double - x) < 0.001 && e.preset[at]!.states[0] == ((x > 0.05) == pushed) }
+                #expect(e.hasChanges == unsaved && a.live.isInStep && e.preset[at]!.playsPushed(in: 0) == pushed, "\(what) at \(x)")
+            }
+        }
+        e.put(whammy, at: at)
+        e.edit("") { $0.setController(.exp1, of: k, at: at, e.lib) }
+        e.edit("") { $0.setPedal(.exp1, at: at) }
+        #expect(e.preset[at]!.states == [false, false, false, false] && e.preset[at]!.playsPushed(in: 0) == true)
+        await a.apply()
+        // once it has loaded it again, with the pedal where it was
+        try await wait("applied") { a.live.isInStep && abs(e.preset[at]!.value(k).double - start) < 0.001 && u.playing != nil }
+        try await Task.sleep(for: .seconds(2))                  // long enough for something to be sent back
+        #expect(try plays() == (start > 0.05))
+        #expect(!e.hasChanges)
+        try await check("applied", pushed: true)
+
+        // the other way round and back, live, with the pedal at either end
+        for (x, pushed) in [(0.7, false), (0.0, true), (0.0, false), (0.7, true)] {
+            u.pedal = x
+            try await wait("the pedal") { abs(e.preset[at]!.value(k).double - x) < 0.001 }
+            e.edit("") { $0.setPlaysPushed(pushed, at: at) }
+            #expect(a.live.waiting == nil)
+            try await wait("sent") { (try? plays()) == ((x > 0.05) == pushed) }
+            try await Task.sleep(for: .milliseconds(300))
+        }
+        u.pedal = 0.6                                           // saved while it's pushed
+        try await wait("pushed") { abs(e.preset[at]!.value(k).double - 0.6) < 0.001 }
+        e.set(.number(0.5), of: whammy.knobs.first { $0.id == "Mix" }!, at: at)
+        try await Task.sleep(for: .milliseconds(500))
+        await a.saveLive()
+        try await wait("saved") { a.live.isInStep && !e.hasChanges }
+        try await check("saved", pushed: true)
+        await a.live.stop()
+        let stored = try Preset.read(PresetBlob(u.presets[2]!.blob), name: "", e.lib).preset
+        #expect(stored[at]!.playsPushed(in: 0) == true && u.problems == [])
+    }
+
     @Test func theRestIsApplied() async throws {
         let (a, u, folder) = try await live(), e = a.editor, old = u.presets[2]!.blob
         defer { try? FileManager.default.removeItem(at: folder) }
@@ -1006,6 +1056,54 @@ extension Windows { @MainActor @Suite(.serialized) struct MouseTests {
                 return true
             }
             try NSBitmapImageRep(data: v.tiffRepresentation!)!.representation(using: .png, properties: [:])!.write(to: URL(filePath: folder).appending(path: "colours.png"))
+        }
+    }
+
+    /// A block's footswitch menu says what is on each one, and picks one.
+    @Test func takenSwitchesShowInTheMenu() async throws {
+        let e = newEditor(), a = AppController(editor: e, unit: UnitLibrary())
+        func some(_ g: ModelGroup) -> EffectModel { e.lib.models.first { $0.group == g && $0.hasMono }! }
+        let (delay, amp, reverb) = (some(.delay), some(.amp), some(.reverb)), mix = delay.knobs.first { $0.id == "Mix" }!
+        for (i, m) in [delay, amp, reverb].enumerated() { e.put(m, at: place(0, i)) }
+        e.edit("") {
+            $0.setPedal(.exp1, at: place(0, 0))
+            $0[place(0, 0)]!.footswitch = 1; $0[place(0, 1)]!.footswitch = 2; $0[place(0, 2)]!.footswitch = 2
+            $0.setSwitch(2, of: mix, at: place(0, 0), e.lib)
+            $0.switches[1].label = "Solo"
+            try $0.setCommand(CommandKind[1], on: 8)
+        }
+        func title(_ f: Int, _ slot: Int, _ knob: String? = nil) -> String { e.title(ofSwitch: f, for: SwitchUse(place: place(0, slot), knob: knob)) }
+        #expect(title(1, 0) == "FS1" && title(1, 1) == "FS1 – \(delay.name)" && title(1, 0, "Mix") == "FS1 – \(delay.name)")
+        #expect(title(2, 0, "Mix") == "FS2 “Solo” – \(amp.name), \(reverb.name)" && title(2, 2) == "FS2 “Solo” – \(delay.name) Mix, \(amp.name)")
+        #expect(title(2, 5) == "FS2 “Solo” – \(delay.name) Mix, \(amp.name) + 1 more" && title(3, 0) == "FS3 – MIDI CC" && title(4, 0) == "FS4 – Empty")
+
+        e.selection = .place(place(0, 0))
+        let titles = (1...6).map { title($0, 0) }
+        let w = try await show(SelectionEditor().environment(e).environment(a).environment(a.unit), 760, 420)
+        defer { w.close() }
+        final class Opened: @unchecked Sendable { var titles: [String] = [] }
+        let opened = Opened(), o = NotificationCenter.default.addObserver(forName: NSMenu.didBeginTrackingNotification, object: nil, queue: nil) { n in
+            guard let m = n.object as? NSMenu else { return }
+            opened.titles = m.items.map(\.title)
+            m.cancelTrackingWithoutAnimation()
+            if let i = m.items.firstIndex(where: { $0.title == "FS4 – Empty" }) { m.performActionForItem(at: i) }
+        }
+        defer { NotificationCenter.default.removeObserver(o) }
+        if let folder = ProcessInfo.processInfo.environment["HX_PICTURES"], let p = picture(of: w) {
+            try NSBitmapImageRep(cgImage: p).representation(using: .png, properties: [:])!.write(to: URL(filePath: folder).appending(path: "block.png"))
+        }
+        try await mouse(w, .leftMouseDown, 120, 81); try await mouse(w, .leftMouseUp, 120, 81)
+        for _ in 0..<50 where e.preset[place(0, 0)]!.footswitch != 4 { try await Task.sleep(for: .milliseconds(20)) }
+        #expect(opened.titles.filter { !$0.isEmpty } == ["None"] + titles)
+        #expect(e.preset[place(0, 0)]!.footswitch == 4)
+        if let folder = ProcessInfo.processInfo.environment["HX_PICTURES"] {
+            let before = Set(NSApp.windows.map(\.windowNumber))
+            try await mouse(w, .leftMouseDown, 565, 220); try await mouse(w, .leftMouseUp, 565, 220)
+            try await Task.sleep(for: .seconds(1))
+            for o in NSApp.windows where !before.contains(o.windowNumber) && o.isVisible {
+                if let p = picture(of: o) { try NSBitmapImageRep(cgImage: p).representation(using: .png, properties: [:])!.write(to: URL(filePath: folder).appending(path: "moved by.png")) }
+                o.close()
+            }
         }
     }
 

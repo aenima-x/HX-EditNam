@@ -31,7 +31,9 @@ import Observation
     @ObservationIgnored private var link: LiveLink?
     @ObservationIgnored private var task: Task<Void, Never>?
     /// What the unit plays, as far as the editor knows. Nil until it's been compared after a pause.
-    @ObservationIgnored private var playing: Preset?
+    @ObservationIgnored private var playing: Preset? { didSet { if knows != (playing != nil) { knows = playing != nil } } }
+    /// Whether `playing` is known, for the views.
+    private var knows = false
     /// What it played when the pause began.
     @ObservationIgnored private var before: Preset?
     private enum Taking: Equatable { case nothing, whatever, unlessWork, slot(Int) }
@@ -50,10 +52,10 @@ import Observation
 
     var isOn: Bool { state != .off }
     /// Everything the editor has, the unit plays.
-    var isInStep: Bool { state == .on && playing != nil && waiting == nil && !isApart }
+    var isInStep: Bool { state == .on && knows && waiting == nil && !isApart }
 
     /// The unit is being used for something else, such as reading its captures: what's edited goes over right after.
-    var isPaused: Bool { state == .on && playing == nil && waiting == nil && !isApart }
+    var isPaused: Bool { state == .on && !knows && waiting == nil && !isApart }
 
     // MARK: On and off
 
@@ -173,6 +175,13 @@ import Observation
         }
         // an edit on its way would come back as a change made on the unit
         guard isCurrent, l.isIdle, !editor.isDragging, .now - lastEdit >= quiet else { return }
+        // where the pedals are isn't a change: sent back, it would undo what the pedal just did
+        if entry.index == slot, !moved, !isApart {
+            isFollowing = true
+            editor.movePedals(as: new.preset)
+            isFollowing = false
+            playing?.movePedals(as: new.preset); before?.movePedals(as: new.preset)
+        }
         guard var known = playing else {                        // at the start, or after a pause
             let sameSlot = entry.index == slot || editor.preset.unitSlot == entry.index
             // what was changed during a pause goes over; what was here before the two met doesn't

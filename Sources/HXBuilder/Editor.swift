@@ -53,11 +53,13 @@ import Observation
         return l
     }
 
-    /// Whether anything would be lost by opening another preset. Which snapshot is shown doesn't count.
+    /// Whether anything would be lost by opening another preset. Which snapshot is shown doesn't count, nor where the
+    /// expression pedals are.
     var hasChanges: Bool {
         var a = saved
         a.selectSnapshot(preset.snapshot)
         a.base = preset.base; a.unitSlot = preset.unitSlot
+        a.movePedals(as: preset)
         return a != preset
     }
 
@@ -184,6 +186,12 @@ import Observation
         preset = o.preset
         preset.name = name
         if let p = selectedPlace, preset[p] == nil, let first = preset.places.first(where: { preset[$0] != nil }) { selection = .place(first) }
+    }
+    /// Shows the expression pedals where they are on the unit: not a change to the preset.
+    func movePedals(as unit: Preset) {
+        var p = preset
+        p.movePedals(as: unit)
+        if p != preset { preset = p }
     }
     /// What was changed on the unit, with what is only here kept; false if the two don't go together.
     func takeOver(from old: Preset, to new: Preset) -> Bool {

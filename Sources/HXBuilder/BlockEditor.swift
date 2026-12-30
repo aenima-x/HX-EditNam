@@ -39,6 +39,7 @@ private struct BlockEditor: View {
             header
             Divider()
             switches
+            Divider()
             ForEach(knobs.filter(\.picksIR)) { k in
                 HStack(spacing: 12) {
                     SlotMenu(knob: k, value: block.value(k), stereo: block.stereo, slots: slots(for: k)) { editor.set($0, of: k, at: place) }
@@ -100,8 +101,8 @@ private struct BlockEditor: View {
 
     private var switches: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 18) { snapshotBypass; pedal; midi }
-            HStack(spacing: 18) { footswitch }
+            HStack(spacing: 18) { snapshotBypass; pedal }
+            HStack(spacing: 18) { footswitch; midi }
         }
         .font(.callout)
     }
@@ -111,24 +112,38 @@ private struct BlockEditor: View {
         })
         .help("Off: it stays the same in every snapshot")
     }
-    /// EXP 2 only where the unit has it already: every such preset seen has the block on EXP 1.
-    private var pedal: some View {
-        Picker("Pedal", selection: Binding { block.pedal?.source } set: { s in editor.edit("Change Pedal") { $0[place]?.pedal = s.map(PedalBypass.init) } }) {
+    /// Every such preset seen has the block on EXP 1. EXP 2 is in the unit's own menu too, and is stored as it is for a knob.
+    @ViewBuilder private var pedal: some View {
+        Picker("On/off by pedal", selection: Binding { block.pedal?.source } set: { s in
+            editor.edit("Change Pedal") { $0.setPedal(s, at: place) }
+        }) {
             Text("None").tag(ControlSource?.none)
             Text("EXP 1").tag(ControlSource?.some(.exp1))
-            if block.pedal?.source == .exp2 { Text("EXP 2").tag(ControlSource?.some(.exp2)) }
+            Text("EXP 2").tag(ControlSource?.some(.exp2))
         }
-        .fixedSize().help("Moving the expression pedal turns the block on, as a wah's does")
+        .fixedSize().help("The expression pedal turns the block on and off as it leaves the heel, as with a wah. To move a knob with it, click Assign under the knob")
+        if let pushed = block.playsPushed(in: editor.preset.snapshot) {
+            Picker("On when", selection: Binding { pushed } set: { v in editor.edit("Change Pedal") { $0.setPlaysPushed(v, at: place) } }) {
+                Text("Pushed").tag(true)
+                Text("At the heel").tag(false)
+            }
+            .fixedSize().help("Pushed: off at the heel, and on as you push the pedal")
+        }
     }
     @ViewBuilder private var footswitch: some View {
-        Picker("Footswitch", selection: Binding { block.footswitch } set: { f in editor.edit("Change Footswitch") { $0[place]?.footswitch = f } }) {
-            Text("None").tag(Int?.none)
-            ForEach(1...6, id: \.self) { f in
-                let c = editor.preset.command(on: f + 5)
-                Text(c.map { "FS\(f) – \($0.kind?.name ?? "Command")" } ?? "FS\(f)").tag(Int?.some(f)).selectionDisabled(c != nil)
+        // a menu, as a picker would be as wide as its longest line
+        LabeledContent("Footswitch") {
+            Menu(block.footswitch.map { "FS\($0)" } ?? "None") {
+                Picker("Footswitch", selection: Binding { block.footswitch } set: { f in editor.edit("Change Footswitch") { $0[place]?.footswitch = f } }) {
+                    Text("None").tag(Int?.none)
+                    ForEach(1...6, id: \.self) { f in
+                        Text(editor.title(ofSwitch: f, for: SwitchUse(place: place))).tag(Int?.some(f)).selectionDisabled(editor.preset.command(on: f + 5) != nil)
+                    }
+                }
+                .pickerStyle(.inline).labelsHidden()
             }
         }
-        .fixedSize()
+        .fixedSize().help("The switch that turns it on and off. The menu says what each one does already")
         if let f = block.footswitch {
             LimitedField(title: "Label on FS\(f)", text: editor.preset.switches[f - 1].label ?? "", limit: SwitchLook.labelLimit, bytes: true, canBeEmpty: true) { t in
                 editor.edit("Change Label") { $0.switches[f - 1].label = t.isEmpty ? nil : t }
@@ -161,7 +176,7 @@ private struct ControllerButton: View {
     }
     private var title: String {
         if case .range(.midi, _, _, let cc) = controller { return "CC \(cc ?? 1)" }
-        return source?.label ?? "Fixed"
+        return source?.label ?? "Assign"
     }
 
     var body: some View {
@@ -173,21 +188,26 @@ private struct ControllerButton: View {
             .font(.caption2).foregroundStyle(source == nil ? AnyShapeStyle(.secondary) : AnyShapeStyle(.tint))
             .padding(.horizontal, 7).padding(.vertical, 2.5).background(.quaternary.opacity(0.5), in: .capsule)
         }
-        .buttonStyle(.plain).help("What moves \(knob.name)").accessibilityLabel("\(knob.name) controller: \(title)")
+        .buttonStyle(.plain).help("Let an expression pedal, a footswitch, the snapshots or MIDI move \(knob.name)").accessibilityLabel("\(knob.name) controller: \(title)")
         .popover(isPresented: $isOpen, arrowEdge: .bottom) { form.padding(14).frame(width: 270) }
     }
 
     private var form: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Picker("\(knob.name) moved by", selection: Binding { source } set: { s in
-                editor.edit("Change Controller") {
-                    if let f = s?.footswitch { $0.setSwitch(f, of: knob, at: place, editor.lib) } else { $0.setController(s, of: knob, at: place, editor.lib) }
-                }
-            }) {
-                Text("Nothing (fixed)").tag(ControlSource?.none)
-                ForEach(ControlSource.allCases, id: \.self) { s in
-                    let command = s.footswitch.flatMap { editor.preset.command(on: $0 + 5) }
-                    Text(s.label + (command == nil ? "" : " – \(command!.kind?.name ?? "Command")")).tag(ControlSource?.some(s)).selectionDisabled(command != nil)
+            LabeledContent("\(knob.name) moved by") {
+                Menu(source?.label ?? "Nothing") {
+                    Picker("\(knob.name) moved by", selection: Binding { source } set: { s in
+                        editor.edit("Change Controller") {
+                            if let f = s?.footswitch { $0.setSwitch(f, of: knob, at: place, editor.lib) } else { $0.setController(s, of: knob, at: place, editor.lib) }
+                        }
+                    }) {
+                        Text("Nothing").tag(ControlSource?.none)
+                        ForEach(ControlSource.allCases, id: \.self) { s in
+                            Text(s.footswitch.map { editor.title(ofSwitch: $0, for: SwitchUse(place: place, knob: knob.id)) } ?? s.label).tag(ControlSource?.some(s))
+                                .selectionDisabled(s.footswitch.map { editor.preset.command(on: $0 + 5) != nil } ?? false)
+                        }
+                    }
+                    .pickerStyle(.inline).labelsHidden()
                 }
             }
             switch controller {

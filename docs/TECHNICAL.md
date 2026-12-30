@@ -60,6 +60,7 @@ runs: a preset for another build can lock it up.
 | `PresetBuilder` | Builds the preset the unit stores (`preset-core.js`) |
 | `Catalog`, `ModelLibrary` | The models and knobs of each firmware build |
 | `Preset`, `PresetRules`, `PresetConversion` | The preset being edited, its files, the unit's limits, and to and from the unit's form |
+| `PedalPosition` | Where the expression pedals are, which isn't part of what someone set |
 | `CommandCenter` | The commands of footswitches, pedals and snapshots, and their rules |
 | `Switches` | What the footswitches do, and their colours |
 | `HelixPreset` | HX Edit's `.hlx` files, both ways |
@@ -137,6 +138,10 @@ preset opened from one, or with no unit; ⇧⌘S always does. The question befor
   page: it goes with the IR's MD5 in the preset. NAM's Model goes over as a knob, as on the page (tried on a real unit
   on 2026-12-28: the sound changes at once). (Changed by a snapshot, the unit
   shows the other number but doesn't load the capture, so Model takes no controller.)
+- Where the expression pedals are is in what the unit plays, and in what it stores: the values of the knobs they move and, for a
+  block one turns on and off, a flag (field 11, `@overthresh` in HX Edit's files) that says the pedal is past the point, with the block's
+  on/off already changed. So "off, not past" and "on, past" are the same setting (seen on a unit on 2026-12-30). Before anything is compared,
+  `Preset.movePedals` puts both sides' pedals at the same place; it isn't a change, and isn't sent back.
 - A preset with blocks on both paths at the same place is shown with them moved along, and isn't edited live until it's applied.
 - Reading, sending or saving closes the session and opens it again after (about 2 seconds).
 - With something waiting for Apply, the rest stays live: a knob or a block changed on the unit is taken over (`Preset.takeOver`), also

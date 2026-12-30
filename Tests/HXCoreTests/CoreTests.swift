@@ -67,6 +67,38 @@ import Testing
         }
     }
 
+    /// Stored on, the block would play only with the pedal at the heel.
+    @Test func aPedalFindsTheBlockOff() throws {
+        let lib = libraries[.amps]!, at = Preset.Place(path: 0, slot: 0)
+        for bySnapshot in [false, true] {
+            var p = Preset(firmware: .amps)
+            p[at] = .init(lib.models.first { $0.group == .wah && $0.hasMono }!)
+            p.setSnapshotBypass(bySnapshot, at: at)
+            p.setPedal(.exp1, at: at)
+            #expect(p[at]!.pedal == PedalBypass(.exp1) && p[at]!.states == [false, false, false, false])
+            let back = try Preset.read(p.build(on: PresetBlob(syntheticBase()), lib), name: "", lib).preset[at]!
+            #expect(back.pedal == p[at]!.pedal && back.states == p[at]!.states && back.snapshotBypass == bySnapshot)
+            #expect(p[at]!.playsPushed(in: 0) == true)
+            // pushed, it's on, and it's the same preset: stored as at the heel
+            let atHeel = try p.build(on: PresetBlob(syntheticBase()), lib)
+            var body = p, pushed = p
+            pushed[at]!.pedal!.isPast = true
+            body.movePedals(as: pushed)
+            #expect(body[at]!.states == (bySnapshot ? [true, false, false, false] : [true, true, true, true]) && body[at]!.playsPushed(in: 0) == true)
+            #expect(try body.build(on: PresetBlob(syntheticBase()), lib) == atHeel && body.withPedalsAtHeel == p)
+            body.setPlaysPushed(false, at: at)
+            #expect(body[at]!.states == (bySnapshot ? [false, true, true, true] : [false, false, false, false]) && body.withPedalsAtHeel[at]!.states == [true, true, true, true])
+            // turned on by the person since: another pedal leaves it so
+            p.toggleBlock(at: at)
+            let on = p[at]!.states
+            p.setPedal(.exp2, at: at)
+            #expect(p[at]!.states == on && p[at]!.pedal?.source == .exp2)
+            #expect(try Preset.read(p.build(on: PresetBlob(syntheticBase()), lib), name: "", lib).preset[at]!.pedal == PedalBypass(.exp2))
+            p.setPedal(nil, at: at)
+            #expect(p[at]!.states == on && p[at]!.pedal == nil)
+        }
+    }
+
     @Test func turningSnapshotBypassOffKeepsOneState() throws {
         let lib = libraries[.amps]!, at = Preset.Place(path: 0, slot: 0)
         var p = Preset(firmware: .amps)

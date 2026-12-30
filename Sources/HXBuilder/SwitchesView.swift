@@ -189,6 +189,19 @@ extension Editor {
         // dim on the unit when every block it turns on is off in the snapshot
         return (what, isUsed, color, isUsed && look.colour != 11, blocks.isEmpty || blocks.contains { $0.states[p.snapshot] })
     }
+
+    /// A footswitch in a menu that puts `mine` on one, with what is on it besides: "FS2 “Solo” – TC 2290 Mix, Hiwatt DR103 + 1 more".
+    func title(ofSwitch f: Int, for mine: SwitchUse) -> String {
+        let p = preset, all = p.uses(ofSwitch: f, lib), others = all.filter { $0 != mine }
+        let head = "FS\(f)" + (p.switches[f - 1].label.map { " “\($0)”" } ?? "")
+        if let c = p.command(on: f + 5) { return "\(head) – \(c.kind?.name ?? "Command")" }
+        if others.isEmpty { return all.isEmpty ? "\(head) – Empty" : head }
+        let names = others.prefix(2).map { u in
+            guard let m = model(at: u.place) else { return "?" }
+            return u.knob.map { "\(m.name) \(m.knob($0)?.name ?? $0)" } ?? m.name
+        }
+        return "\(head) – \(names.joined(separator: ", "))" + (others.count > 2 ? " + \(others.count - 2) more" : "")
+    }
 }
 
 /// Line 6's picture of the unit, with what the preset has on each switch: its screen and its ring. A click picks one.

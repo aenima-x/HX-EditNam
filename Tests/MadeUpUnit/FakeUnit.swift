@@ -35,13 +35,28 @@ final class FakeUnit: USBLink, @unchecked Sendable {
         try! p.set([0, 22, 21, 20, 17, 13], to: 0)
         return p.bytes
     }
+    /// Where its first expression pedal is, once it has one: what that does shows in what it plays, and is stored with it.
+    var pedal: Double? { didSet { followPedal() } }
+    private func followPedal() {
+        guard let pedal, let before = playing ?? presets[loaded]?.blob, var p = try? PresetBlob(before), let body = try? p.body() else { return }
+        for (i, e) in (body[4]?[1]?.array ?? []).enumerated() {
+            guard let c = e[1], let pos = c[5]?.int else { continue }
+            if c[4] == .int(0), let k = c[6]?[29]?.int, let lo = c[2]?.number, let hi = c[3]?.number {
+                try! p.set([0, 22, pos, 20, 11, 4, k], to: .float(lo + (hi - lo) * pedal))
+            } else if c[4] == .int(2), let at = c[9]?.int, c[11]?.bool != (pedal * 100 > Double(at)) {
+                try! p.set([4, 1, i, 1, 11], to: .bool(pedal * 100 > Double(at)))
+                try! p.set([0, 22, pos, 20, 10], to: .bool(body[0]?[22]?[pos]?[20]?[10] != .bool(true)))
+            }
+        }
+        if p.bytes != before { playing = p.bytes }
+    }
     private var loading: (slot: Int, left: Int)?
     /// What it plays changes a little before the slot it says it plays.
     private func goOnLoading() {
         guard let (slot, left) = loading else { return }
         loading = left == 0 ? nil : (slot, left - 1)
         if left == 1 { playing = presets[slot]!.blob }
-        if left == 0 { loaded = slot; playing = nil; announce(4, .dict([107: .int(0), 108: .int(slot)])) }
+        if left == 0 { loaded = slot; playing = nil; followPedal(); announce(4, .dict([107: .int(0), 108: .int(slot)])) }
     }
     /// Someone at the unit itself.
     func change(_ path: [Int], to v: MPValue) {

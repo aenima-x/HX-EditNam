@@ -86,7 +86,7 @@ extension Windows { @MainActor @Suite(.serialized) struct Screenshots {
         e.selection = .place(place(0, 2))
         await a.irs.look()                                      // as the block does: live editing goes on after it
         for _ in 0..<500 where !a.live.isInStep { try await Task.sleep(for: .milliseconds(20)) }
-        try await take("", main(a), 1320, 860, isMain: true, part: [("nam", .init(x: 236, y: 476, width: 818, height: 382))])
+        try await take("", main(a), 1320, 880, isMain: true, part: [("nam", .init(x: 236, y: 476, width: 818, height: 400))])
         a.tab = .switches
         a.footswitch = 5
         for _ in 0..<500 where !a.live.isInStep { try await Task.sleep(for: .milliseconds(20)) }

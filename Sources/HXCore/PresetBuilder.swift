@@ -47,20 +47,27 @@ public struct PresetSpec: Sendable {
     public var switches: [SwitchLook] = []
 }
 
-/// An expression pedal turning a block on and off. The numbers' meanings are inferred; the defaults are what all 16 such
-/// presets read from a unit have (Line 6's own, all on EXP 1).
+/// An expression pedal turning a block on and off. The numbers' meanings are those of HX Edit's files; the defaults are what all
+/// 16 such presets read from a unit have (Line 6's own, all on EXP 1).
 public struct PedalBypass: Equatable, Sendable, Codable {
     public var source: ControlSource
-    var value = 0, position = 5, wait = 300, inverted = false
+    var behavior = 0, position = 5, wait = 300
+    /// The pedal is past `position`, so the block is the opposite of what it is at the heel.
+    var isPast = false
+    /// The unit's "Toggle". Its other two behaviours haven't been seen in a preset.
+    var changesToOpposite: Bool { behavior == 0 }
+
     public init(_ source: ControlSource) { self.source = source }
-    init(_ source: ControlSource, value: Int, position: Int, wait: Int, inverted: Bool) {
-        self.source = source; self.value = value; self.position = position; self.wait = wait; self.inverted = inverted
+    init(_ source: ControlSource, behavior: Int, position: Int, wait: Int, isPast: Bool) {
+        self.source = source; self.behavior = behavior; self.position = position; self.wait = wait; self.isPast = isPast
     }
 
     init?(_ source: ControlSource, stored c: MPValue) {
         guard source == .exp1 || source == .exp2, let v = c[1]?.int, let p = c[9]?.int, let w = c[10]?.int, let i = c[11]?.bool else { return nil }
-        self.source = source; value = v; position = p; wait = w; inverted = i
+        self.source = source; behavior = v; position = p; wait = w; isPast = i
     }
+    /// The names in files saved before the last one's meaning was known.
+    private enum CodingKeys: String, CodingKey { case source, behavior = "value", position, wait, isPast = "inverted" }
 }
 
 /// What a person can set on a footswitch, whatever it does.
@@ -390,8 +397,8 @@ public struct PresetBuilder {
             if let p = b.pedal {
                 guard p.source == .exp1 || p.source == .exp2 else { throw PresetError("block \(b.pos): only EXP 1 or 2 can turn it on and off") }
                 entries[p.source, default: []].append(.dict([0: .int(nextID), 1: .dict([
-                    0: .int(p.source.number), 1: .int(p.value), 2: .null, 3: .null, 4: .int(2), 5: .int(b.pos),
-                    9: .int(p.position), 10: .int(p.wait), 11: .bool(p.inverted)])]))
+                    0: .int(p.source.number), 1: .int(p.behavior), 2: .null, 3: .null, 4: .int(2), 5: .int(b.pos),
+                    9: .int(p.position), 10: .int(p.wait), 11: .bool(p.isPast)])]))
                 nextID += 1
             }
             if !b.snapshotBypass, bypass != nil { try blob.set([10, 13, b.pos], to: false) }

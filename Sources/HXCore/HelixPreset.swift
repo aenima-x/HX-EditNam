@@ -167,7 +167,7 @@ extension Preset {
         for (key, f) in tone["footswitch"]?["dsp0"]?.object ?? [:] {
             guard let place = at[key], let n = f["@fs_index"]?.int else { continue }
             if let s = Helix.pedals[n], let w = f["@wait"]?.int {
-                p[place]!.pedal = PedalBypass(s, value: f["@behavior"]?.int ?? 0, position: f["@position"]?.int ?? 5, wait: w, inverted: f["@overthresh"]?.bool ?? false)
+                p[place]!.pedal = PedalBypass(s, behavior: f["@behavior"]?.int ?? 0, position: f["@position"]?.int ?? 5, wait: w, isPast: f["@overthresh"]?.bool ?? false)
             } else if isOwn, (1...switchCount).contains(n) {
                 p[place]!.footswitch = n
                 p.switches[n - 1].take(f)
@@ -207,7 +207,8 @@ extension Preset {
     }
 
     /// The preset as an .hlx for HX Edit, and what of it couldn't go in.
-    public func helixFile(_ lib: ModelLibrary, date: Date = .now) throws -> (data: Data, leftOut: [String]) {
+    public func helixFile(_ lib: ModelLibrary, date: Date = .now) throws -> (data: Data, leftOut: [String]) { try withPedalsAtHeel.helixFileAsIs(lib, date) }
+    private func helixFileAsIs(_ lib: ModelLibrary, _ date: Date) throws -> (data: Data, leftOut: [String]) {
         var dsp: [String: JSON] = [:], controllers: [String: JSON] = [:], switchesOut: [String: JSON] = [:], leftOut: [String] = []
         var states = Array(repeating: [String: JSON](), count: Self.snapshotCount), values = states, commandValues = states
         var used: Set<Int> = [], n = 0
@@ -260,7 +261,7 @@ extension Preset {
                 switchesOut[key] = .object(look(f, m.line6Name ?? m.name, PresetBuilder.led(fm.category, on: b.states[snapshot]), on: b.states[snapshot]).merging(["@fs_index": .int(f)]) { a, _ in a })
                 if b.pedal != nil { leftOut.append("the pedal that turns \(m.name) on and off, as it has a footswitch too") }
             } else if let e = b.pedal, let i = Helix.pedals.first(where: { $0.value == e.source })?.key {
-                switchesOut[key] = .object(["@fs_index": .int(i), "@behavior": .int(e.value), "@position": .int(e.position), "@wait": .int(e.wait), "@overthresh": .bool(e.inverted)])
+                switchesOut[key] = .object(["@fs_index": .int(i), "@behavior": .int(e.behavior), "@position": .int(e.position), "@wait": .int(e.wait), "@overthresh": .bool(e.isPast)])
             }
             if b.midiCC != nil { leftOut.append("the MIDI CC that turns \(m.name) on and off") }
         }

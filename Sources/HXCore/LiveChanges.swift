@@ -31,6 +31,12 @@ extension Preset {
         var out = Differences()
         func cannot(_ why: String) { if out.rest == nil { out.rest = why } }
         func same(_ a: KnobValue, _ b: KnobValue) -> Bool { a.isNumber == b.isNumber && Float(a.double) == Float(b.double) }
+        /// Wherever it is.
+        func samePedal(_ a: PedalBypass?, _ b: PedalBypass?) -> Bool {
+            var a = a
+            if let b { a?.isPast = b.isPast }
+            return a == b
+        }
         if firmware != playing.firmware { cannot("another firmware") }
         if snapshot != playing.snapshot { cannot("another snapshot") }
         for p in places {
@@ -58,7 +64,7 @@ extension Preset {
 
             var a = new, b = old
             if a.states != b.states || a.snapshotBypass != b.snapshotBypass { cannot("snapshots") }
-            if a.footswitch != b.footswitch || a.midiCC != b.midiCC || a.pedal != b.pedal { cannot("what turns \(m.name) on and off") }
+            if a.footswitch != b.footswitch || a.midiCC != b.midiCC || !samePedal(a.pedal, b.pedal) { cannot("what turns \(m.name) on and off") }
             // the values were compared above, as the unit keeps them
             for k in m.knobs {
                 if case .snapshots(let x)? = a.controllers[k.id], case .snapshots(let y)? = b.controllers[k.id], zip(x, y).allSatisfy(same) {

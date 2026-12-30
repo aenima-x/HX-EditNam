@@ -28,7 +28,8 @@ extension Preset {
         return out
     }
 
-    public func spec(_ lib: ModelLibrary) -> PresetSpec {
+    public func spec(_ lib: ModelLibrary) -> PresetSpec { withPedalsAtHeel.specAsIs(lib) }
+    private func specAsIs(_ lib: ModelLibrary) -> PresetSpec {
         var s = PresetSpec()
         s.name = name.isEmpty ? "New Preset" : name
         s.split = split; s.merge = merge
@@ -73,6 +74,7 @@ extension Preset {
     public func isAsRead(_ lib: ModelLibrary) -> Bool {
         guard let base, var p = try? Self.read(base, name: name, lib).preset else { return false }
         p.unitSlot = unitSlot; p.firmware = firmware
+        p.movePedals(as: self)
         return p == self
     }
     /// As the web page does it: everything the editor holds is written anew.

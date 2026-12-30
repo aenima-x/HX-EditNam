@@ -106,9 +106,13 @@ A preset has four snapshots: four versions of the same sound, to go from verse t
 at the top and give it a name.
 
 Each snapshot remembers which effects are on. It can also remember the position of a knob: click the word under the knob
-(it says **Fixed**), choose **Snapshots**, and set that knob differently in each one.
+(it says **Assign**), choose **Snapshots**, and set that knob differently in each one.
 
-That same little menu lets an expression pedal, a footswitch or MIDI move the knob.
+That same little menu lets an expression pedal, a footswitch or MIDI move the knob. For a whammy or a wah, click **Assign** under
+its **Position** knob and choose **EXP 1**: your expression pedal now moves it.
+
+**On/off by pedal** goes one step further, as in a wah without a button: the effect is off while the pedal rests on its heel, and
+comes on as you push it. **EXP 1** is the pedal plugged into the jack marked PEDAL 1, and **EXP 2** the one in PEDAL 2.
 
 ## Footswitches
 
@@ -122,6 +126,9 @@ Click a switch on the picture of the pedal and decide what it does:
 - **Latching** (press on, press off) or **momentary** (only while you hold it down).
 
 One switch can do up to eight things together: more drive, more echo and a boost, in one step.
+
+You can also pick the switch from the effect itself. The menu says what each switch already does, so you don't use a taken one
+by mistake.
 
 ## Organizing your presets
 
