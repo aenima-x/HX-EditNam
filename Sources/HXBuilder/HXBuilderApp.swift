@@ -63,6 +63,7 @@ struct MenuCommands: Commands {
     let app: AppController, editor: Editor, unit: UnitLibrary
 
     var body: some Commands {
+        CommandGroup(replacing: .appInfo) { Button("About HX-Effects Editor") { showAbout() } }
         CommandGroup(replacing: .newItem) {
             Button("New Preset") { app.new() }.keyboardShortcut("n")
             Button("Open…") { app.openFile() }.keyboardShortcut("o")
@@ -117,6 +118,14 @@ struct MenuCommands: Commands {
             Toggle("Real Gear Names", isOn: Bindable(editor).realNames)
             if Artwork.shared.hasPictures { Toggle("Real Gear Pictures", isOn: Bindable(editor).realPictures) }
         }
+    }
+    /// macOS's own, but for the icon: it takes the small one, which leaves out the word EFFECTS.
+    private func showAbout() {
+        let icon = NSWorkspace.shared.icon(forFile: Bundle.main.bundlePath).copy() as! NSImage
+        for r in icon.representations where r.pixelsWide < 128 { icon.removeRepresentation(r) }
+        icon.size = .init(width: 64, height: 64)
+        NSApp.orderFrontStandardAboutPanel(options: [.applicationIcon: icon])
+        NSApp.activate()
     }
     private func shows(_ t: AppController.Tab) -> Binding<Bool> { Binding { app.tab == t } set: { app.tab = $0 ? t : .blocks } }
     private func shift(_ n: Int) {
