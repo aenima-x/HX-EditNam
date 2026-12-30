@@ -13,7 +13,7 @@ import SwiftUI
         .defaultSize(width: 1320, height: 860)
         .commands { if let app = delegate.app { MenuCommands(app: app, editor: app.editor, unit: app.unit) } }
         Window("TONE3000", id: ToneWindow.id) {
-            if let app = delegate.app { ToneWindow().environment(app.tones).environment(app.unit) }
+            if let app = delegate.app { WhenShown { ToneWindow().environment(app.tones).environment(app.unit) } }
         }
         .windowResizability(.contentSize).defaultLaunchBehavior(.suppressed)
         Window("IRs and NAM Captures", id: IRWindow.id) {
@@ -21,6 +21,13 @@ import SwiftUI
         }
         .defaultSize(width: 760, height: 680).defaultLaunchBehavior(.suppressed)
     }
+}
+
+/// SwiftUI makes the content of every window as the app starts, even of those that stay closed. This waits until it is shown:
+/// `tones` asks for the sign-in in the Keychain, where macOS may ask the person first, and nothing would show until they answer.
+private struct WhenShown<Content: View>: View {
+    @ViewBuilder let content: () -> Content
+    var body: some View { content() }
 }
 
 @MainActor final class AppDelegate: NSObject, NSApplicationDelegate {
