@@ -193,6 +193,7 @@ you've downloaded, and what's new and popular, and on the right TONE3000 itself,
 
 1. Look around in TONE3000, and mark the tones you like as favorites: they show up in your list. Click one there to see its captures.
    **Back to TONE3000** takes you to where you were.
+   The heart beside each tone adds it to your favorites or takes it out, on TONE3000 too.
 2. Click **Save** next to a capture to put it on your pedal. It goes to the first empty place, or to the one you choose.
 3. Add **NAM A2 Lite** to a preset, and pick the capture under **Model**.
 

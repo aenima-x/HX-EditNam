@@ -108,6 +108,8 @@ private struct ToneList: View {
                             Text(t.title).fontWeight(.medium).lineLimit(2)
                             Text("\(t.gearName) · NAM · \(t.creator)").font(.caption).foregroundStyle(.secondary).lineLimit(1)
                         }
+                        Spacer(minLength: 0)
+                        Heart(tone: t, size: 15)
                     }
                     .padding(.vertical, 3).tag(t.id)
                 }
@@ -119,7 +121,22 @@ private struct ToneList: View {
             }
             // one just favorited in the page is there by the time it is looked for
             .onHover { if $0 { Task { await tones.refresh() } } }
+            if tones.showsPage, tones.isProblem { StatusLine().frame(maxWidth: .infinity, alignment: .leading).padding(12) }
         }
+    }
+}
+
+/// Whether a tone is one of the person's favorites on TONE3000: click it to change that.
+private struct Heart: View {
+    @Environment(ToneLibrary.self) private var tones
+    let tone: Tone, size: CGFloat
+    var body: some View {
+        let on = tone.is_favorite == true, what = on ? "Take out of your TONE3000 favorites" : "Add to your TONE3000 favorites"
+        Button { Task { await tones.toggleFavorite(tone) } } label: {
+            Image(systemName: on ? "heart.fill" : "heart").font(.system(size: size)).foregroundStyle(on ? AnyShapeStyle(.pink) : AnyShapeStyle(.secondary))
+                .frame(width: size * 2, height: size * 2).contentShape(.rect)
+        }
+        .buttonStyle(.plain).help(what).accessibilityLabel(what)
     }
 }
 
@@ -149,6 +166,8 @@ private struct ToneDetail: View {
                             Text("License: \(t.license ?? "not given")").font(.caption).foregroundStyle(.secondary)
                             if let u = t.page { Link("Listen on TONE3000", destination: u).font(.callout) }
                         }
+                        Spacer(minLength: 0)
+                        Heart(tone: t, size: 20)
                     }
                     if let d = t.description, !d.isEmpty { Text(verbatim: d).font(.callout).lineLimit(6).textSelection(.enabled) }
                     saving.panel()

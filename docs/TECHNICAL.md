@@ -235,6 +235,8 @@ settings, with `hx-preset-builder://callback` as redirect address if it asks for
   the redirect address, which only that page answers. Its cookies are kept by WebKit, apart from Safari's; Sign Out clears them.
   Up to 1.0.5 it was the system's sign-in window (`ASWebAuthenticationSession`): macOS shows those one at a time, and one left open when
   the app quit kept every later one from coming up.
+- The heart puts a tone in the account's favorites or takes it out (`PUT` and `DELETE /tones/{id}/favorite`). One taken out stays in their list until
+  that is loaded again. Not tried with the real TONE3000 yet: its documentation doesn't say whether that needs a scope of its own.
 - The tokens are kept in the Keychain. An app built again is
   another one to the Keychain, so macOS may ask once more.
 - Save converts a capture and stores it in the first empty slot from 1 to 21, or in the one picked. It asks before replacing

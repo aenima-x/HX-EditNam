@@ -67,9 +67,11 @@ import Security
 
     static let signedOut = Failure("You're signed out of TONE3000. Sign in again.")
     /// The sign-in goes to TONE3000 alone, whatever address its answers give.
-    func get(_ url: URL) async throws -> Data {
+    func get(_ url: URL) async throws -> Data { try await ask(url, "GET") }
+    private func ask(_ url: URL, _ method: String) async throws -> Data {
         guard url.scheme == "https", let host = url.host()?.lowercased() else { throw Failure("TONE3000 gave an address that can't be used.") }
         var r = URLRequest(url: url)
+        r.httpMethod = method
         if host == "tone3000.com" || host.hasSuffix(".tone3000.com") {
             if let t = tokens, t.until < .now { try await refresh(t) }
             guard let t = tokens else { throw Self.signedOut }
@@ -79,6 +81,7 @@ import Security
         switch (response as? HTTPURLResponse)?.statusCode ?? 0 {
         case 200..<300: return d
         case 401: keep(nil); throw Self.signedOut
+        case 403 where method != "GET": throw Failure("TONE3000 doesn't let the app change that. Sign out and sign in again, or do it in its page.")
         case 429: throw Failure("TONE3000 asks to slow down. Wait a minute and try again.")
         case let n: throw Failure("TONE3000 answered with an error (\(n)).")
         }
@@ -97,6 +100,9 @@ import Security
         let d = try await get(c.url!)
         do { return try JSONDecoder().decode(T.self, from: d) } catch { throw Failure("TONE3000's answer can't be read.") }
     }
+
+    /// Adds a tone to the person's favorites, or takes it out. Either is fine if it was so already.
+    func setFavorite(_ on: Bool, _ tone: Int) async throws { _ = try await ask(Self.api.appending(path: "tones/\(tone)/favorite"), on ? "PUT" : "DELETE") }
 
     private static func random(_ n: Int) -> String { base64URL(SymmetricKey(size: .init(bitCount: n * 8)).withUnsafeBytes { Data($0) }) }
     private static func base64URL(_ d: Data) -> String { d.base64EncodedString().replacing("+", with: "-").replacing("/", with: "_").replacing("=", with: "") }
@@ -121,6 +127,8 @@ extension ToneService.Store {
 struct Tone: Decodable, Identifiable, Equatable {
     struct User: Decodable, Equatable { var username: String?, avatar_url: String? }
     var id: Int, title: String, description: String?, gear: String?, format: String?, images: [String]?, user: User?, license: String?, url: String?, a2_models_count: Int?
+    /// Whether it's one of the person's favorites.
+    var is_favorite: Bool?
     var isUsable: Bool { format == "nam" && a2_models_count ?? 1 > 0 }
     var creator: String { "@\(user?.username ?? "?")" }
     var gearName: String {
@@ -174,6 +182,10 @@ struct Page<T: Decodable>: Decodable { var data: [T]? }
     /// The page is in front, and not a tone.
     var showsPage: Bool { isBrowsing && page.web != nil }
     @ObservationIgnored private var listed = ContinuousClock.now
+    /// Favorites being changed.
+    private(set) var marking: Set<Int> = []
+    /// What they were changed to since a list was last asked for: its answer may be from before.
+    @ObservationIgnored private var marked: [Int: Bool] = [:]
     @ObservationIgnored private let service: ToneService
     @ObservationIgnored private let unit: UnitLibrary
     @ObservationIgnored private let folder: URL?
@@ -252,8 +264,27 @@ struct Page<T: Decodable>: Decodable { var data: [T]? }
     }
     private func list(_ t: Tab) async throws -> [Tone] {
         listed = .now
+        marked = marked.filter { marking.contains($0.key) }
         let p: Page<Tone> = try await service.get("tones/\(t.rawValue)", t == .trending || t == .latest ? [:] : ["page_size": "50"])
-        return (p.data ?? []).filter(\.isUsable)
+        return (p.data ?? []).filter(\.isUsable).map { x in
+            var x = x
+            x.is_favorite = marked[x.id] ?? x.is_favorite ?? (t == .favorited)
+            return x
+        }
+    }
+    /// One taken out of the favorites stays in their list until it's loaded again, to put it back with another click.
+    func toggleFavorite(_ t: Tone) async {
+        guard !marking.contains(t.id) else { return }
+        let on = t.is_favorite != true
+        func show(_ on: Bool) {
+            marked[t.id] = on
+            if let i = tones?.firstIndex(where: { $0.id == t.id }) { tones![i].is_favorite = on }
+            if tone?.id == t.id { tone!.is_favorite = on }
+        }
+        marking.insert(t.id)
+        show(on)
+        do { try await service.setFavorite(on, t.id); say("") } catch { show(!on); tell(error) }
+        marking.remove(t.id)
     }
     /// Brings the list up to date with what was done in the page, such as a new favorite. Not more than once every few seconds.
     func refresh() async {
@@ -266,7 +297,8 @@ struct Page<T: Decodable>: Decodable { var data: [T]? }
         page.isQuiet = true
         captures = nil
         do {
-            let t: Tone = try await service.get("tones/\(id)")
+            var t: Tone = try await service.get("tones/\(id)")
+            t.is_favorite = marked[id] ?? t.is_favorite ?? tones?.first { $0.id == id }?.is_favorite
             tone = t
             let p: Page<ToneCapture> = try await service.get("models", ["tone_id": "\(id)", "architecture": "2", "page_size": "100"])
             if tone?.id == id { captures = p.data ?? [] }

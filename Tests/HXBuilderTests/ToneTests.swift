@@ -124,6 +124,31 @@ import Testing
         #expect(t.bearer("/tones/favorited").count == 2)
     }
 
+    /// The heart, in the list and beside the tone.
+    @Test func changesTheFavorites() async throws {
+        let t = try await ToneSetUp(), l = t.tones!
+        func heart(_ i: Int = 0) -> Bool? { l.tones?[i].is_favorite }
+        func sent() -> [String] { t.requests.filter { $0.url!.path().hasSuffix("/favorite") }.map { "\($0.httpMethod!) \($0.url!.path().replacing("/api/v1", with: ""))" } }
+        await l.show(.favorited)
+        await l.open(7)
+        #expect(heart() == true && l.tone?.is_favorite == true)
+        t.answers["/tones/7/favorite"] = (204, "")
+        await l.toggleFavorite(l.tones![0])
+        #expect(heart() == false && l.tone?.is_favorite == false && l.tones?.count == 1 && !l.isProblem && sent() == ["DELETE /tones/7/favorite"])
+        t.answers["/tones/7/favorite"] = (200, "{}")
+        await l.toggleFavorite(l.tone!)
+        #expect(heart() == true && l.tone?.is_favorite == true && sent().last == "PUT /tones/7/favorite")
+        #expect(t.bearer("/favorite") == ["Bearer old", "Bearer old"])
+        // refused, it goes back to what it was
+        t.answers["/tones/7/favorite"] = (403, "")
+        await l.toggleFavorite(l.tones![0])
+        #expect(heart() == true && l.tone?.is_favorite == true && l.isProblem && l.isSignedIn && l.marking.isEmpty)
+        // in the other lists it's as TONE3000 says
+        t.answers["/tones/trending"] = (200, t.answers["/tones/favorited"]!.1.replacing(#""id":7,"#, with: #""id":7,"is_favorite":true,"#).replacing(#""id":8,"title":"An IR","format":"ir""#, with: #""id":8,"title":"New","format":"nam""#))
+        await l.show(.trending)
+        #expect(l.tones?.map(\.is_favorite) == [true, false])
+    }
+
     @Test func wherePagesGo() {
         func way(_ s: String, link: Bool = false, whole: Bool = true) -> TonePage.Way { TonePage.way(to: URL(string: s)!, isLink: link, isWhole: whole) }
         #expect(way("https://www.tone3000.com/tones/7", link: true) == .show && way("https://tone3000.com") == .show)

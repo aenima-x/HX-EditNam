@@ -1238,6 +1238,26 @@ extension Windows { @MainActor @Suite(.serialized) struct MouseTests {
         #expect(e.selection == .place(blocks[1]) && isOn(blocks[1]) == was)
     }
 
+    /// The heart of a tone in TONE3000's list doesn't open the tone.
+    @Test func clickingAHeart() async throws {
+        let t = try await ToneSetUp(), l = t.tones!
+        t.opens = URL(string: "data:text/html,<h1>Made up</h1>")
+        t.answers["/tones/7/favorite"] = (204, "")
+        let w = try await show(ToneWindow().environment(l).environment(t.app.unit), ToneWindow.size.width, ToneWindow.size.height)
+        defer { w.close() }
+        func eventually(_ done: () -> Bool) async throws {
+            for _ in 0..<500 where !done() { try await Task.sleep(for: .milliseconds(10)) }
+            try #require(done())
+        }
+        try await eventually { l.showsPage && !l.page.isLoading && l.tones?.count == 1 }
+        try await Task.sleep(for: .milliseconds(300))           // until the list is drawn
+        try await mouse(w, .leftMouseDown, 309, 89); try await mouse(w, .leftMouseUp, 309, 89)
+        try await eventually { l.tones?.first?.is_favorite == false && l.marking.isEmpty }
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(l.showsPage && l.tone == nil && !l.isProblem)
+        l.leave()
+    }
+
     /// The split and the merge, by their circles or their lines: a delay after path B's flanger ends up alongside it.
     @Test func draggingTheSplitAndTheMerge() async throws {
         let e = newEditor(), w = try await show(ChainView().environment(e).environment(AppController(editor: e, unit: UnitLibrary())), 880, 244)
