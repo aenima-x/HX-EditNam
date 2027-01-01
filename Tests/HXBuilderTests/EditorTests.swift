@@ -1197,18 +1197,50 @@ extension Windows { @MainActor @Suite(.serialized) struct MouseTests {
     }
 
     @Test func pickingAPlace() async throws {
-        let e = newEditor(), w = try await show(ChainView().environment(e).environment(AppController(editor: e, unit: UnitLibrary())), 880, 216)
+        let e = newEditor(), w = try await show(ChainView().environment(e).environment(AppController(editor: e, unit: UnitLibrary())), 880, 244)
         defer { w.close() }
         for p in [place(0, 3), place(1, 3), place(1, 0), place(0, 8)] {
-            let x = 80 * (CGFloat(p.slot) + 1.5), y: CGFloat = p.path == 0 ? 62 : 158
+            let x = 80 * (CGFloat(p.slot) + 1.5), y = ChainView.rowY[p.path]
             try await mouse(w, .leftMouseDown, x, y); try await mouse(w, .leftMouseUp, x, y)
             #expect(e.selection == .place(p))
         }
     }
 
+    /// The button under a block, on either path: what is selected stays.
+    @Test func turningABlockOffInTheChain() async throws {
+        let e = newEditor(), w = try await show(ChainView().environment(e).environment(AppController(editor: e, unit: UnitLibrary())), 880, 244)
+        defer { w.close() }
+        let blocks = [place(0, 1), place(0, 2), place(1, 4)]
+        for (g, p) in zip([ModelGroup.distortion, .delay, .reverb], blocks) { e.put(e.lib.models.first { $0.group == g && $0.hasMono }!, at: p) }
+        e.selection = .place(blocks[0])
+        try await Task.sleep(for: .milliseconds(300))
+        func isOn(_ p: Preset.Place) -> Bool { e.preset[p]!.states[0] }
+        func click(_ p: Preset.Place, _ dx: CGFloat, _ dy: CGFloat, clicks: Int = 1) async throws {
+            let x = 80 * (CGFloat(p.slot) + 1.5) + dx, y = ChainView.rowY[p.path] + dy
+            for n in 1...clicks { try await mouse(w, .leftMouseDown, x, y, clicks: n); try await mouse(w, .leftMouseUp, x, y, clicks: n) }
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        for p in blocks {
+            for dx in [0, -22, 22] as [CGFloat] {
+                let was = isOn(p)
+                try await click(p, dx, 62)
+                #expect(isOn(p) != was && e.selection == .place(blocks[0]), "\(p) \(dx)")
+            }
+            let was = isOn(p)
+            try await click(p, 0, 62, clicks: 2)                // twice, quickly: off and on
+            #expect(isOn(p) == was && e.selection == .place(blocks[0]))
+        }
+        #expect(e.undoManager!.undoActionName.hasPrefix("Turn O"))
+        // the block itself still only selects
+        let was = isOn(blocks[1])
+        try await click(blocks[1], 0, 0)
+        for _ in 0..<50 where e.selection != .place(blocks[1]) { try await Task.sleep(for: .milliseconds(20)) }
+        #expect(e.selection == .place(blocks[1]) && isOn(blocks[1]) == was)
+    }
+
     /// The split and the merge, by their circles or their lines: a delay after path B's flanger ends up alongside it.
     @Test func draggingTheSplitAndTheMerge() async throws {
-        let e = newEditor(), w = try await show(ChainView().environment(e).environment(AppController(editor: e, unit: UnitLibrary())), 880, 216)
+        let e = newEditor(), w = try await show(ChainView().environment(e).environment(AppController(editor: e, unit: UnitLibrary())), 880, 244)
         defer { w.close() }
         func drag(from x: Int, _ y: CGFloat, to: Int, holding: () throws -> Void = {}) async throws {
             let a = 80 * CGFloat(x), b = 80 * CGFloat(to)

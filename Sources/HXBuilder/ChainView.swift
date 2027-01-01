@@ -4,7 +4,8 @@ import SwiftUI
 /// The signal chain: path A above, path B below it, with the split and the merge.
 struct ChainView: View {
     @Environment(Editor.self) private var editor
-    private static let height: CGFloat = 216, rowY: [CGFloat] = [62, 158], columns = 11.0
+    private static let height: CGFloat = 244, columns = 11.0
+    static let rowY: [CGFloat] = [62, 166]
     /// The split or the merge while it's dragged: the chain shows where it would go, and it goes there when it's let go.
     private struct Moving: Equatable { var isSplit: Bool, to: Int }
     @State private var moving: Moving?
@@ -34,7 +35,7 @@ struct ChainView: View {
                 end("IN").position(x: w * 0.5, y: Self.rowY[0])
                 end("OUT").position(x: w * 10.5, y: Self.rowY[0])
                 ForEach(p.places, id: \.self) { place in
-                    PlaceView(place: place, width: w).position(x: w * (CGFloat(place.slot) + 1.5), y: Self.rowY[place.path] + 13)
+                    PlaceView(place: place, width: w).position(x: w * (CGFloat(place.slot) + 1.5), y: Self.rowY[place.path] + PlaceView.height / 2 - 25)
                 }
                 // over the places, which fill the rows
                 junction(.split, p, w, hasB).position(x: splitX, y: (Self.rowY[0] + Self.rowY[1]) / 2)
@@ -143,6 +144,8 @@ private struct PlaceView: View {
     @Environment(AppController.self) private var app
     @Environment(Editor.self) private var editor
     let place: Preset.Place, width: CGFloat
+    /// The icon's 50, the name and the power button.
+    static let height: CGFloat = 100
     @State private var isTarget = false
     @State private var isKeeping = false
 
@@ -152,15 +155,19 @@ private struct PlaceView: View {
     var body: some View {
         Group {
             if let b = editor.preset[place], let m = editor.lib[b.model] {
-                block(b, m).frame(width: width, height: 76, alignment: .top).contentShape(.rect)
-                    .onTapGesture { editor.selection = .place(place) }
-                    .simultaneousGesture(TapGesture(count: 2).onEnded { editor.toggle(place) })
-                    .contextMenu { Button("Add to Favorites…", systemImage: "star") { isKeeping = true } }
-                    .popover(isPresented: $isKeeping, arrowEdge: .bottom) { FavoriteForm(block: b, name: m.name) }
-                    .accessibilityAction(named: "Add to Favorites") { isKeeping = true }
+                VStack(spacing: 0) {
+                    block(b, m).frame(width: width, height: 74, alignment: .top).contentShape(.rect)
+                        .onTapGesture { editor.selection = .place(place) }
+                        .simultaneousGesture(TapGesture(count: 2).onEnded { editor.toggle(place) })
+                        .contextMenu { Button("Add to Favorites…", systemImage: "star") { isKeeping = true } }
+                        .popover(isPresented: $isKeeping, arrowEdge: .bottom) { FavoriteForm(block: b, name: m.name) }
+                    power(b, m)                                 // outside of what selects the block
+                }
+                .accessibilityAction(named: "Add to Favorites") { isKeeping = true }
+                .accessibilityAction(named: b.states[editor.preset.snapshot] ? "Turn Off" : "Turn On") { editor.toggle(place) }
             } else {
                 Button { editor.selection = .place(place) } label: {
-                    empty.frame(width: width, height: 76, alignment: .top).contentShape(.rect)
+                    empty.frame(width: width, height: Self.height, alignment: .top).contentShape(.rect)
                 }
                 .buttonStyle(.plain).disabled(taken)
             }
@@ -204,6 +211,17 @@ private struct PlaceView: View {
         .background { if isTarget { RoundedRectangle(cornerRadius: 11).fill(.tint.opacity(0.25)) } }
         .help(m.name + (on ? "" : " (off in this snapshot)"))
         .draggable(Dragged.block(place).text) { ModelIcon(model: m, size: 42, symbolSize: 24).padding(6).environment(editor) }
+    }
+    /// Turns the block on and off without selecting it. The place's whole width answers.
+    private func power(_ b: Preset.Block, _ m: EffectModel) -> some View {
+        let on = b.states[editor.preset.snapshot]
+        return Button { editor.toggle(place) } label: {
+            Image(systemName: "power").font(.system(size: 10, weight: .bold)).foregroundStyle(on ? m.group.color : .secondary)
+                .frame(width: 20, height: 20).background(on ? m.group.color.opacity(0.2) : .clear, in: .circle)
+                .overlay { Circle().strokeBorder(on ? m.group.color : .secondary, lineWidth: 1.5) }
+                .frame(width: width, height: Self.height - 74).contentShape(.rect)
+        }
+        .buttonStyle(.plain).help(on ? "Turn off \(m.name)" : "Turn on \(m.name)")
     }
     private func badge(_ s: String) -> some View {
         Text(s).font(.system(size: 9, weight: .bold)).padding(.horizontal, 4).padding(.vertical, 1.5)

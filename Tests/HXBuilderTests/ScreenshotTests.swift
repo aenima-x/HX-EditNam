@@ -82,11 +82,11 @@ extension Windows { @MainActor @Suite(.serialized) struct Screenshots {
         e.set(.number(0.45), of: feedback, at: place(0, 5))
         for _ in 0..<200 where !(a.live.isInStep && e.hasChanges) { try await Task.sleep(for: .milliseconds(20)) }
         #expect(a.live.isInStep && a.isUnsaved(row: 2))
-        try await take("editor", main(a), 1320, 860, isMain: true, sharp: false, part: [("chain", .init(x: 236, y: 122, width: 782, height: 358)), ("presets", .init(x: 0, y: 54, width: 232, height: 520)), ("models", .init(x: 1025, y: 54, width: 295, height: 640))])
+        try await take("editor", main(a), 1320, 890, isMain: true, sharp: false, part: [("chain", .init(x: 236, y: 122, width: 782, height: 386)), ("presets", .init(x: 0, y: 54, width: 232, height: 520)), ("models", .init(x: 1025, y: 54, width: 295, height: 640))])
         e.selection = .place(place(0, 2))
         await a.irs.look()                                      // as the block does: live editing goes on after it
         for _ in 0..<500 where !a.live.isInStep { try await Task.sleep(for: .milliseconds(20)) }
-        try await take("", main(a), 1320, 880, isMain: true, part: [("nam", .init(x: 236, y: 476, width: 818, height: 400))])
+        try await take("", main(a), 1320, 910, isMain: true, part: [("nam", .init(x: 236, y: 504, width: 818, height: 400))])
         a.tab = .switches
         a.footswitch = 5
         for _ in 0..<500 where !a.live.isInStep { try await Task.sleep(for: .milliseconds(20)) }
