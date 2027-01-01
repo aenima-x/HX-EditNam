@@ -478,20 +478,19 @@ func place(_ path: Int, _ slot: Int) -> Preset.Place { .init(path: path, slot: s
         e.edit("") { $0.setController(.exp1, of: k, at: at, e.lib) }
         e.edit("") { $0.setPedal(.exp1, at: at) }
         #expect(e.preset[at]!.states == [false, false, false, false] && e.preset[at]!.playsPushed(in: 0) == true)
-        await a.apply()
-        // once it has loaded it again, with the pedal where it was
-        try await wait("applied") { a.live.isInStep && abs(e.preset[at]!.value(k).double - start) < 0.001 && u.playing != nil }
+        // once the unit has it, with the pedal where it was
+        try await wait("there") { a.live.isInStep && abs(e.preset[at]!.value(k).double - start) < 0.001 && u.requests.contains(21) }
         try await Task.sleep(for: .seconds(2))                  // long enough for something to be sent back
         #expect(try plays() == (start > 0.05))
-        #expect(!e.hasChanges)
-        try await check("applied", pushed: true)
+        #expect(e.hasChanges && !u.requests.contains(8))
+        try await check("live", pushed: true, unsaved: true)
 
         // the other way round and back, live, with the pedal at either end
         for (x, pushed) in [(0.7, false), (0.0, true), (0.0, false), (0.7, true)] {
             u.pedal = x
             try await wait("the pedal") { abs(e.preset[at]!.value(k).double - x) < 0.001 }
             e.edit("") { $0.setPlaysPushed(pushed, at: at) }
-            #expect(a.live.waiting == nil)
+            #expect(a.live.isLive)
             try await wait("sent") { (try? plays()) == ((x > 0.05) == pushed) }
             try await Task.sleep(for: .milliseconds(300))
         }
@@ -507,24 +506,45 @@ func place(_ path: Int, _ slot: Int) -> Preset.Place { .init(path: path, slot: s
         #expect(stored[at]!.playsPushed(in: 0) == true && u.problems == [])
     }
 
-    @Test func theRestIsApplied() async throws {
+    /// What has no request of its own goes over with the whole preset, and isn't stored until it's saved.
+    @Test func theRestGoesOver() async throws {
         let (a, u, folder) = try await live(), e = a.editor, old = u.presets[2]!.blob
         defer { try? FileManager.default.removeItem(at: folder) }
-        a.confirmApplying = { _ in true }
+        a.confirmApplying = { _ in Issue.record("asked to apply"); return false }
+        func plays() -> Preset { try! Preset.read(running: PresetBlob(u.playingBytes), name: "", e.lib).preset }
+        func sent() -> Int { u.requests.filter { $0 == 21 }.count }
         e.put(e.lib.models.first { $0.group == .reverb && $0.hasMono }!, at: place(0, 4))
-        #expect(a.live.waiting == "the blocks" && !a.live.isInStep)
+        #expect(a.live.isPending && a.live.isLive && !a.live.isInStep)
         let (k, i) = knob(a)
-        e.set(.number(0.25), of: k, at: delay)                  // what can go over still does
-        try await wait("the knob") { value(u, i) == 0.25 }
-        #expect(u.presets[2]!.blob == old)
-        await a.apply()
-        try await wait("applied") { a.live.isInStep }
+        e.set(.number(0.25), of: k, at: delay)
+        try await wait("the block and the knob") { a.live.isInStep && value(u, i) == 0.25 && plays().blocks.count == 2 }
+        // a switch, its label, a pedal, the routing: as many changes as come together are sent once
+        try await Task.sleep(for: .milliseconds(200))
+        let n = sent()
+        e.edit("") { $0[delay]!.footswitch = 4; $0.switches[3].label = "Echo" }
+        e.edit("") { $0.setController(.exp1, of: k, at: delay, e.lib) }
+        e.move(place(0, 4), to: place(1, 5))
+        try await wait("the rest") { plays()[place(1, 5)] != nil && plays().switches[3].label == "Echo" && plays()[delay]!.footswitch == 4 }
+        #expect(sent() == n + 1 && e.hasChanges && u.presets[2]!.blob == old)
+        // nothing moves it back
+        let mine = e.preset.blocks
+        try await Task.sleep(for: .seconds(3))
+        #expect(e.preset.blocks == mine && a.live.isInStep && sent() == n + 1)
+        // the last block can go, and come back
+        for p in e.preset.places where e.preset[p] != nil { e.remove(p) }
+        try await wait("empty") { plays().blocks.isEmpty && a.live.isInStep }
+        e.put(e.lib.models.first { $0.group == .delay && $0.hasMono }!, at: delay)
+        e.put(e.lib.models.first { $0.group == .reverb && $0.hasMono }!, at: place(0, 4))
+        await a.save()                                          // at once: it waits until the unit has them
+        #expect(!e.hasChanges && a.live.problem == nil)
         let now = try Preset.read(PresetBlob(u.presets[2]!.blob), name: "", e.lib).preset
-        #expect(now.blocks == e.preset.blocks && now.split == 1 && now.merge == 10 && u.playing == nil && !e.hasChanges && a.live.slot == 2)
+        #expect(now.blocks.count == 2 && now.blocks == e.preset.blocks && now.merge > now.split && !u.requests.contains(8) && a.live.slot == 2)
+        try await wait("live after saving") { a.live.isInStep }
         #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path).count == 1)
         // and it goes on live
-        e.set(.number(0.75), of: k, at: delay)
-        try await wait("live again") { value(u, i) == 0.75 }
+        let (k2, i2) = knob(a)
+        e.set(.number(0.75), of: k2, at: delay)
+        try await wait("live again") { value(u, i2) == 0.75 }
         await a.saveLive()
         #expect(!e.hasChanges && u.requests.contains(71) && a.unit.presets[2].bytes == u.presets[2]!.blob)
         try await wait("live once more") { a.live.isInStep }
@@ -561,21 +581,30 @@ func place(_ path: Int, _ slot: Int) -> Preset.Place { .init(path: path, slot: s
         a.live.readAgain()
         try await wait("the unit's") { a.live.isInStep && e.preset.name == "Preset 2" }
         // changed on both sides: nobody's is lost without asking
-        e.remove(delay)
-        u.change([0, 22, 3, 20, 10], to: .bool(false))
-        try await wait("apart") { a.live.isApart }
-        #expect(e.preset.blocks.isEmpty)
+        try fill(e)
+        try await wait("too much") { a.live.waiting != nil }
+        let mine = e.preset.blocks
+        u.loaded = 0; u.playing = nil
+        u.announce(4, .dict([107: .int(0), 108: .int(0)]))
+        try await wait("apart") { a.live.isApart && a.live.slot == 0 }
+        #expect(e.preset.blocks == mine && a.live.home == 2 && !u.requests.contains(21))
         await a.live.stop()
     }
+    /// More than the unit's DSP takes.
+    private func fill(_ e: Editor) throws {
+        let m = e.lib.models.filter { $0.hasMono && !$0.isAmp && !$0.isCab }.max { $0.load(stereo: false) < $1.load(stereo: false) }!
+        for s in [0, 1, 3, 4, 5, 6, 7] { e.edit("") { $0[place(0, s)] = .init(m) } }
+        try #require(e.preset.load(e.lib).total > 100)
+    }
 
-    /// Something that has to be applied doesn't cut off the rest: not after a pause, nor when a knob or a block is changed on the unit.
-    @Test func goesOnWithSomethingToApply() async throws {
+    /// Something the unit can't play doesn't cut off the rest: not after a pause, nor when a knob or a block is changed on the unit.
+    @Test func goesOnWithSomethingTheUnitCantPlay() async throws {
         let (a, u, _) = try await live(), e = a.editor, (k, i) = knob(a), other = place(0, 4)
-        e.put(e.lib.models.first { $0.group == .reverb && $0.hasMono }!, at: other)
-        #expect(a.live.waiting == "the blocks")
+        try fill(e)
+        try await wait("too much") { a.live.waiting?.contains("DSP") == true }
         try await a.unit.readLevels()                           // a pause, and an edit during the next one
         try await Task.sleep(for: .milliseconds(2500))
-        #expect(!a.live.isApart && a.live.waiting == "the blocks")
+        #expect(!a.live.isApart && a.live.waiting != nil)
         async let pause: () = a.unit.readLevels()
         try await wait("paused") { a.unit.isBusy }
         e.set(.number(0.25), of: k, at: delay)
@@ -590,14 +619,69 @@ func place(_ path: Int, _ slot: Int) -> Preset.Place { .init(path: path, slot: s
         u.change([0, 22, 3, 20, 11, 4, i], to: .float(0.75))
         u.announce(49, .dict([98: .int(3), 59: .bool(true)]))
         try await wait("shown") { e.preset[delay]!.states[0] && e.preset[delay]!.value(k).double == 0.75 }
-        #expect(!a.live.isApart && a.live.waiting == "the blocks" && e.preset[other] != nil && e.preset.blocks.count == 2)
+        #expect(!a.live.isApart && a.live.waiting != nil && e.preset[other] != nil && e.preset.blocks.count == 8)
         e.toggle(delay)
         try await wait("off again") { u.requests.filter { $0 == 41 }.count == 2 }
+        #expect(!u.requests.contains(21))
+        // once it fits, it goes over
+        for s in [0, 1, 3, 5, 6, 7] { e.remove(place(0, s)) }
+        try await wait("fits") { a.live.isInStep && u.requests.contains(21) }
         await a.live.stop()
         #expect(u.problems == [] && !u.requests.contains(8))
     }
 
-    private let writes = [8, 20, 30, 41, 71, 255]
+    /// Snapshots, picked and named in the app, or picked on the unit.
+    @Test func snapshotsGoOver() async throws {
+        let (a, u, _) = try await live(), e = a.editor, (k, i) = knob(a)
+        func isOn() -> Bool { try! PresetBlob(u.playingBytes).body()[0]![22]![3]![20]![10] == .bool(true) }
+        func snapshot() -> Int { try! PresetBlob(u.playingBytes).body()[10]![6]!.int! }
+        e.edit("") { $0.setSnapshotBypass(true, at: delay); $0.setController(.snapshots, of: k, at: delay, e.lib) }
+        try await wait("set up") { a.live.isInStep && u.requests.contains(21) }
+        let whole = u.requests.filter { $0 == 21 }.count, first = e.preset[delay]!.value(k).double
+        e.selectSnapshot(1)
+        #expect(a.live.isInStep)
+        e.toggle(delay); e.set(.number(0.25), of: k, at: delay)
+        try await wait("in the second") { snapshot() == 1 && !isOn() && value(u, i) == 0.25 }
+        e.selectSnapshot(0)
+        try await wait("the first again") { snapshot() == 0 && isOn() && abs(value(u, i) - first) < 1e-6 }
+        e.edit("") { $0.snapshotNames[1] = "SOLO" }
+        try await wait("its name") { u.requests.contains(89) }
+        try await Task.sleep(for: .seconds(2))
+        u.goTo(snapshot: 1)
+        try await wait("shown") { e.preset.snapshot == 1 && e.preset[delay]!.value(k).double == 0.25 && !e.preset[delay]!.states[1] }
+        #expect(a.live.isInStep && e.preset.snapshotNames[1] == "SOLO" && e.preset[delay]!.states[0] && u.requests.filter { $0 == 21 }.count == whole)
+        await a.live.stop()
+        #expect(u.problems == [] && !u.requests.contains(8))
+    }
+
+    /// Turned off and on again, or on another preset, the unit gets back what wasn't saved.
+    @Test func takesUpWhereItWas() async throws {
+        let (a, u, _) = try await start(isLive: true), e = a.editor
+        try await wait("live") { a.live.isInStep }
+        e.put(e.lib.models.first { $0.group == .reverb && $0.hasMono }!, at: place(0, 4))
+        try await wait("there") { a.live.isInStep && u.requests.contains(21) }
+        let mine = e.preset.blocks
+        func plays() -> Int { try! Preset.read(running: PresetBlob(u.playingBytes), name: "", e.lib).preset.blocks.count }
+        await a.live.stop()
+        u.playing = nil
+        #expect(plays() == 1)
+        await a.readUnit()
+        try await wait("again") { a.live.isInStep && plays() == 2 }
+        #expect(e.preset.blocks == mine && e.hasChanges)
+        // on another one, it's for the person to say
+        await a.live.stop()
+        u.playing = nil; u.loaded = 0
+        await a.readUnit()
+        try await wait("apart") { a.live.isApart }
+        #expect(a.live.home == 2 && u.loaded == 0 && plays() == 1 && e.preset.blocks == mine)
+        a.live.goHome()
+        try await wait("back") { a.live.isInStep && u.loaded == 2 && plays() == 2 }
+        #expect(e.preset.blocks == mine && e.hasChanges && a.openRow == 2 && !u.requests.contains(8) && !u.requests.contains(71))
+        await a.live.stop()
+        #expect(u.problems == [])
+    }
+
+    private let writes = [8, 20, 21, 30, 41, 71, 88, 89, 255]
     @Test func goesOnByItself() async throws {
         let (a, u, folder) = try await start(isLive: true), e = a.editor
         defer { try? FileManager.default.removeItem(at: folder) }
@@ -773,15 +857,15 @@ func place(_ path: Int, _ slot: Int) -> Preset.Place { .init(path: path, slot: s
     }
 
     /// What was in the editor before the unit came isn't lost, and doesn't go over by itself.
-    @Test(arguments: [false, true]) func keepsWhatTheEditorHad(isFile: Bool) async throws {
+    @Test func keepsWhatTheEditorHad() async throws {
         let (a, u, folder) = try await start(), e = a.editor
         defer { try? FileManager.default.removeItem(at: folder) }
         a.confirmApplying = { _ in true }
         a.open(row: 2)
-        let (k, i) = knob(a), was = value(u, i)
-        if isFile { a.open(file: try file(of: a, in: folder)) } else { e.set(.number(was > 0.5 ? 0.125 : 0.875), of: k, at: delay) }
+        let (_, i) = knob(a), was = value(u, i)
+        a.open(file: try file(of: a, in: folder))
         let mine = e.preset
-        #expect(e.hasChanges == !isFile)
+        #expect(!e.hasChanges)
         a.staysLive = true
         await a.readUnit()
         try await wait("apart") { a.live.state == .on && a.live.isApart }
@@ -846,13 +930,13 @@ func place(_ path: Int, _ slot: Int) -> Preset.Place { .init(path: path, slot: s
         try await wait("followed") { a.live.isInStep && e.preset.name == "Preset 2" && !a.live.isRearranged }
         goes(to: 0)
         try await wait("shown again") { a.live.isRearranged }
+        #expect(!u.requests.contains(where: writes.contains))
         e.toggle(e.selectedPlace!)
-        try await a.unit.readLevels()
+        try await wait("as it's shown") { a.live.isInStep && !a.live.isRearranged && u.requests.contains(21) }
         try await Task.sleep(for: .milliseconds(2500))
-        #expect(a.live.isApart && e.hasChanges && u.presets[0]!.blob == both && !u.requests.contains(where: writes.contains))
-        await a.apply()
-        try await wait("applied") { a.live.isInStep }
-        #expect(!a.live.isRearranged && u.presets[0]!.blob != both && e.preset.blocks.count == 2)
+        #expect(a.live.isInStep && e.hasChanges && u.presets[0]!.blob == both && e.preset.blocks.count == 2)
+        await a.save()
+        #expect(!e.hasChanges && u.presets[0]!.blob != both && !u.requests.contains(8))
         await a.live.stop()
         #expect(u.problems == [])
     }
@@ -863,6 +947,11 @@ func place(_ path: Int, _ slot: Int) -> Preset.Place { .init(path: path, slot: s
         e.toggle(delay)
         try await wait("refused") { a.live.problem != nil }
         #expect(a.live.isOn)
+        // nor a whole preset: what's here stays
+        e.put(e.lib.models.first { $0.group == .reverb && $0.hasMono }!, at: place(0, 4))
+        try await wait("refused too") { a.live.waiting != nil }
+        try await Task.sleep(for: .seconds(2))
+        #expect(e.preset.blocks.count == 2 && a.live.waiting != nil && !a.live.isApart)
         u.unplugAfter = 0
         try await wait("unplugged") { !a.live.isOn }
         #expect(a.live.problem?.contains("left USB") == true)
@@ -1272,8 +1361,8 @@ extension Windows { @MainActor @Suite(.serialized) struct MouseTests {
     }
 }
 
-/// Edits a preset live on a real unit: HX_LIVE_SLOT=32C, which has to hold the test preset ("MAC APP TEST"). It loads it,
-/// changes it, stores it, puts it back as it was, and goes back to what the unit was playing.
+/// Edits a preset live on a real unit: HX_LIVE_SLOT=32C. It loads the slot, makes every kind of change to what plays, and goes back
+/// to the preset the unit was on. Nothing is stored: at the end all the slots have to hold what they did.
 @MainActor @Suite struct LiveOnRealUnit {
     @Test(.enabled(if: ProcessInfo.processInfo.environment["HX_LIVE_SLOT"] != nil)) func editsOne() async throws {
         func wait(_ what: String, until done: () -> Bool) async throws {
@@ -1283,15 +1372,14 @@ extension Windows { @MainActor @Suite(.serialized) struct MouseTests {
             print("live: \(what), \((ContinuousClock.now - start).formatted(.units(allowed: [.milliseconds])))")
         }
         let name = ProcessInfo.processInfo.environment["HX_LIVE_SLOT"]!, slot = try #require((0..<128).first { PresetEntry.slot($0) == name })
-        let folder = URL.temporaryDirectory.appending(path: "hx-\(UUID())")
-        let a = AppController(editor: newEditor(), unit: UnitLibrary(), replacedFolder: folder), e = a.editor
+        let a = AppController(editor: newEditor(), unit: UnitLibrary(), replacedFolder: nil), e = a.editor
         a.staysLive = false
         await a.unit.read()
         try #require(a.unit.source == .unit && a.unit.state == .idle)
         let before = a.unit.presets, home = try #require(a.unit.loaded)
-        try #require(before[slot].entry.name == "MAC APP TEST" && home != slot)
+        try #require(home != slot)
         a.unitRuns(.amps)                                       // what the unit these are for runs
-        a.confirmApplying = { _ in true }
+        a.confirmApplying = { _ in Issue.record("asked to apply"); return false }
 
         await a.toggleLive()
         try await wait("opened \(PresetEntry.slot(home))") { a.live.isInStep }
@@ -1300,49 +1388,45 @@ extension Windows { @MainActor @Suite(.serialized) struct MouseTests {
         do {
             a.open(row: slot)
             try await wait("the unit went to \(name)") { a.live.isInStep && a.live.slot == slot }
-            let at = try #require(e.selectedPlace), k = try #require(e.model(at: at)?.knobs.first { $0.kind == .decimal && $0.max.double == 1 })
-            let original = e.preset, old = e.preset[at]!.value(k), wasOn = e.preset[at]!.states[e.preset.snapshot]
-            func playing() async throws -> Preset { try Preset.read(running: PresetBlob(await HXUnit.shared.session { try $0.runningPreset() }), name: "", e.lib).preset }
-            func check(_ p: Preset, _ v: Double, _ on: Bool, _ line: Int = #line) {
-                #expect(abs(p[at]!.value(k).double - v) < 1e-6 && p[at]!.states[p.snapshot] == on, "line \(line): \(p[at]!.value(k)) \(p[at]!.states)")
+            let original = e.preset, lib = e.lib
+            /// What the unit has differently would take the place of what's here once it's read.
+            func step(_ what: String, _ change: () -> Void) async throws {
+                change()
+                let mine = e.preset, start = ContinuousClock.now
+                await a.live.finish()
+                let took = ContinuousClock.now - start
+                try await Task.sleep(for: .milliseconds(2700))
+                var unit = e.preset
+                let d = mine.differences(from: &unit, lib)
+                try #require(d.isEmpty && a.live.isInStep && a.live.problem == nil, "\(what): \(d) \(a.live.waiting ?? "") \(a.live.problem ?? "") \(e.message?.text ?? "")")
+                print("live: \(what), \(took.formatted(.units(allowed: [.milliseconds])))")
             }
-
-            e.beginDrag()
-            for i in 0...30 { e.set(.number(0.2 + Double(i) / 100), of: k, at: at); try await Task.sleep(for: .milliseconds(16)) }
-            e.endDrag("Turn")
-            e.toggle(at)
-            try await Task.sleep(for: .seconds(4))              // long enough to be read back
-            #expect(a.live.isInStep && a.live.problem == nil)
-            await a.live.stop()
-            check(try await playing(), 0.5, !wasOn)
-            #expect(try await HXUnit.shared.session { try $0.preset(at: slot) } == before[slot].bytes)
-            print("live: knob and on/off are on the unit, \(name) as it was")
-
-            a.live.start()
-            try await wait("opened again") { a.live.isInStep }
-            check(e.preset, 0.5, !wasOn)
-            #expect(e.hasChanges)
-            await a.saveLive()
-            #expect(!e.hasChanges, "\(e.message?.text ?? "")")
-            check(try Preset.read(PresetBlob(a.unit.presets[slot].bytes!), name: "", e.lib).preset, 0.5, !wasOn)
-            try await wait("saved, and live again") { a.live.isInStep }
-
-            let free = try #require(e.preset.places.first { p in p.path == 0 && e.preset[p] == nil && e.preset[place(1, p.slot)] == nil })
-            e.put(e.lib.models.first { $0.name == "Simple EQ" }!, at: free)
-            #expect(a.live.waiting == "the blocks", "\(e.message?.text ?? "")")
-            await a.apply()
-            #expect(e.message?.text == "Stored in \(name), and playing.")
-            try await wait("a block more, applied") { a.live.isInStep }
-            #expect(e.preset.blocks.count == original.blocks.count + 1)
-
-            e.remove(free); e.set(old, of: k, at: at)
-            if e.preset[at]!.states[e.preset.snapshot] != wasOn { e.toggle(at) }
-            await a.apply()
-            try await wait("put back") { a.live.isInStep }
-            var back = e.preset
-            back.base = original.base; back.unitSlot = original.unitSlot
-            var expected = original
-            #expect(back.differences(from: &expected, e.lib).isEmpty)
+            let free = e.preset.places.filter { p in p.path == 0 && e.preset[p] == nil && e.preset[place(1, p.slot)] == nil }
+            let at = try #require(free.first), last = try #require(free.last), delay = try #require(lib.models.first { $0.group == .delay && $0.hasMono && $0.hasStereo })
+            let k = try #require(delay.knobs.first { $0.kind == .decimal && $0.max == .number(1) }), m = try #require(delay.knobs.last { $0.kind == .decimal && $0.max == .number(1) && $0.id != k.id })
+            try await step("a block") { e.put(delay, at: at) }
+            try await step("its knobs") { for x in 1...10 { e.set(.number(Double(x) / 20), of: k, at: at) } }
+            try await step("off") { e.toggle(at) }
+            try await step("on") { e.toggle(at) }
+            try await step("stereo") { e.edit("") { try $0.setStereo(true, at: at, lib) } }
+            try await step("on EXP 1") { e.edit("") { $0.setController(.exp1, of: k, at: at, lib) } }
+            try await step("another for each snapshot") { e.edit("") { $0.setSnapshotBypass(true, at: at); $0.setController(.snapshots, of: m, at: at, lib) } }
+            try await step("snapshot 2") { e.selectSnapshot(1) }
+            try await step("changed there") { e.toggle(at); e.set(.number(0.25), of: m, at: at) }
+            try await step("back to the first") { e.selectSnapshot(0) }
+            try await step("a name for the second") { e.edit("") { $0.snapshotNames[1] = "SOLO" } }
+            try await step("on path B") { e.move(at, to: place(1, at.slot)) }
+            try await step("back on path A, farther") { e.move(place(1, at.slot), to: last) }
+            let irs = (a.unit.irEntries ?? []).filter { !$0.md5.isEmpty }.map(\.slot)
+            if let ir = lib.models.first(where: { $0.blockType == FirmwareModel.irType && $0.hasMono }), let pick = ir.knobs.first(where: \.picksIR), irs.count > 1, at != last {
+                try await step("an IR") { e.put(ir, at: at); e.set(.number(Double(irs[0])), of: pick, at: at) }
+                try await step("another IR") { e.set(.number(Double(irs[1])), of: pick, at: at) }
+                e.remove(at)
+            }
+            try await step("all of it gone") { e.remove(last); e.edit("") { $0.snapshotNames = original.snapshotNames } }
+            var playing = original
+            let d = e.preset.differences(from: &playing, lib)
+            #expect(d.isEmpty, "\(d)")
         } catch { failure = error }
         if !a.live.isOn { a.live.start(); try? await wait("opened to go back") { a.live.isInStep } }
         a.editor.markSaved()
@@ -1350,10 +1434,9 @@ extension Windows { @MainActor @Suite(.serialized) struct MouseTests {
         try? await wait("back on \(PresetEntry.slot(home))") { a.live.slot == home && a.live.isInStep }
         await a.live.stop()
         await a.unit.read()
-        let after = a.unit.presets
-        for (x, y) in zip(before, after) where x.id != slot { #expect(x == y, "\(x.entry.slot) changed") }
-        #expect(a.unit.loaded == home && after[slot].entry.name == "MAC APP TEST")
-        print("live: the other 127 as before; playing \(a.unit.loaded.map(PresetEntry.slot) ?? "?")")
+        for (x, y) in zip(before, a.unit.presets) { #expect(x == y, "\(x.entry.slot) changed") }
+        #expect(a.unit.presets.count == before.count && a.unit.loaded == home)
+        print("live: every slot as before; playing \(a.unit.loaded.map(PresetEntry.slot) ?? "?")")
         if let failure { throw failure }
     }
 }

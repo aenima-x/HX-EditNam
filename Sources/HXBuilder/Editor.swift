@@ -63,6 +63,14 @@ import Observation
         return a != preset
     }
 
+    /// Whether `unit`, which the unit plays, is what this preset was when it was last opened or saved.
+    func cameFrom(_ unit: Preset) -> Bool {
+        var a = saved, b = unit
+        a.selectSnapshot(unit.snapshot)
+        a.movePedals(as: unit)
+        return a.differences(from: &b, lib).isEmpty
+    }
+
     // MARK: Changing it
 
     func say(_ text: String) { message = Message(text: text) }

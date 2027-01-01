@@ -46,7 +46,7 @@ struct MainView: View {
             ToolbarItem {
                 Toggle(isOn: Binding { app.live.isOn } set: { _ in Task { await app.toggleLive() } }) { Label { Text("Live") } icon: { LiveBolt(live: app.live) } }
                     .help(!app.live.isOn ? "Live editing is off: the unit doesn't hear your changes. Click to turn it on."
-                        : app.live.isInStep ? "Live: the unit plays your changes as you make them. Click to turn it off."
+                        : app.live.isLive ? "Live: the unit plays your changes as you make them. Click to turn it off."
                         : "Live editing is on, but the unit doesn't have everything yet: see the bar below. Click to turn it off.").disabled(!app.canGoLive)
             }
             ToolbarItem {
@@ -100,7 +100,7 @@ private struct LiveBolt: View {
     let live: LiveEditing
     var body: some View {
         Image(systemName: live.isOn ? "bolt.fill" : "bolt.slash.fill").symbolRenderingMode(.palette)
-            .foregroundStyle(!live.isOn ? AnyShapeStyle(.secondary) : AnyShapeStyle(live.isInStep ? Color.green : .orange))
+            .foregroundStyle(!live.isOn ? AnyShapeStyle(.secondary) : AnyShapeStyle(live.isLive ? Color.green : .orange))
     }
 }
 
@@ -121,9 +121,13 @@ struct LiveBar: View {
             if live.problem != nil { Button("Dismiss", systemImage: "xmark") { live.clearProblem() }.labelStyle(.iconOnly).buttonStyle(.plain) }
             if !live.isOn, app.canGoLive { Button("Go Live") { Task { await app.toggleLive() } } }
             if live.isOn {
-                if live.isInStep || live.isPaused { Button("Save in \(slot)") { Task { await app.saveLive() } }.disabled(!idle || !editor.hasChanges) } else {
+                if live.isLive || live.isPaused { Button("Save in \(slot)") { Task { await app.saveLive() } }.disabled(!idle || !editor.hasChanges) } else {
                     Button("Discard and Open \(slot)") { live.readAgain() }.disabled(!idle).help("Drop what's here, and open what the unit plays")
-                    Button("Apply to \(slot)") { Task { await app.apply() } }.help("Store what's here in \(slot), and play it").buttonStyle(.borderedProminent).disabled(!idle)
+                    if let home = live.home.map(PresetSidebar.slot) {
+                        Button("Back to \(home)") { live.goHome() }.help("Have the unit play \(home) again, with what you changed").buttonStyle(.borderedProminent).disabled(!idle)
+                    } else if live.isApart {
+                        Button("Apply to \(slot)") { Task { await app.apply() } }.help("Store what's here in \(slot), and play it").buttonStyle(.borderedProminent).disabled(!idle)
+                    }
                 }
             }
         }
@@ -134,10 +138,10 @@ struct LiveBar: View {
         let live = app.live
         if live.state == .starting { return "Reading what the unit plays…" }
         if unit.isBusy || live.isPaused { return "Live editing goes on in a moment." }
-        if live.isRearranged { return "\(slot) has blocks on both paths at the same place. Here they're moved along: Apply stores it like this, and then it's edited live." }
-        if live.isApart { return "Not live: what you change here doesn't reach the unit. It's playing \(slot), and this is something else." }
-        if let w = live.waiting { return "Click Apply to hear this change: \(w). It's stored in \(slot) and loaded again. Knobs and on/off still go over by themselves." }
-        return "Live on \(slot): knobs and on/off go to the unit as you change them."
+        if live.isRearranged { return "\(slot) has blocks on both paths at the same place. Here they're moved along, and the unit gets it like this with your first change." }
+        if live.isApart { return "Not live: what you change here doesn't reach the unit. It's playing \(slot), and this is \(live.home.map { "\(PresetSidebar.slot($0)), with changes that aren't saved" } ?? "something else")." }
+        if let w = live.waiting { return "The unit doesn't have your last change. \(w)" }
+        return "Live on \(slot): the unit plays your changes as you make them. Save keeps them."
     }
 }
 

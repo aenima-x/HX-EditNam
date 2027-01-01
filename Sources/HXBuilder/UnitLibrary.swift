@@ -51,6 +51,7 @@ import Observation
     init(unit: HXUnit = .shared) { self.unit = unit }
     func liveEditing(_ e: Editor) -> LiveEditing {
         let l = LiveEditing(editor: e, unit: unit) { [weak self] i in self?.source == .unit ? self?.presets.first { $0.id == i }?.bytes : nil }
+        l.irMD5s = { [weak self] in Dictionary((self?.irEntries ?? []).filter { !$0.md5.isEmpty }.map { ($0.slot, $0.md5) }, uniquingKeysWith: { a, _ in a }) }
         live = l
         return l
     }

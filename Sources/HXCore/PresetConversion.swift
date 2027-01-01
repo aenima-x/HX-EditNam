@@ -3,9 +3,10 @@ import Foundation
 // Between the editor's preset and the one the unit stores.
 extension Preset {
     /// What stops the preset from being sent; empty when nothing does.
-    public func problems(_ lib: ModelLibrary) -> [String] {
+    /// `isLive`: it's only to be played, and may be empty.
+    public func problems(_ lib: ModelLibrary, isLive: Bool = false) -> [String] {
         var out: [String] = []
-        if blocks.isEmpty { out.append("Add at least one block first.") }
+        if blocks.isEmpty, !isLive { out.append("Add at least one block first.") }
         for p in places {
             guard let b = self[p], lib.firmwareName(of: b) == nil else { continue }
             out.append("\(lib[b.model]?.name ?? b.model) (path \(p.path == 0 ? "A" : "B"), place \(p.slot + 1)) isn't in the \(lib.firmware.label).")
@@ -36,7 +37,7 @@ extension Preset {
         s.splitValues = Self.splitKnobs.map { splitValues[$0.id] ?? $0.default }
         s.mergeValues = Self.mergeKnobs.map { mergeValues[$0.id] ?? $0.default }
         s.snapshot = snapshot
-        s.snapshotNames = snapshotNames.enumerated().map { String(($1.isEmpty ? "SNAPSHOT \($0 + 1)" : $1).prefix(Self.snapshotNameLimit)) }
+        s.snapshotNames = snapshotNames.indices.map(shownSnapshotName)
         s.commands = commands.filter { $0.type != 0 }.map { .init(source: $0.source, type: $0.type, values: $0.values) }
         s.switches = switches
         for p in places {
@@ -62,11 +63,12 @@ extension Preset {
 
     /// The bytes to store on the unit. One read from the unit keeps everything the person didn't change, and is the same
     /// bytes when they changed nothing. `other`: what to build any other on, a preset read from the unit (the slot's
-    /// own, or 1A's for an empty slot). `rebuilding` builds an unchanged one too, for checking what that would lose.
-    public func unitBytes(orOn other: PresetBlob, _ lib: ModelLibrary, irMD5s: [Int: String] = [:], rebuilding: Bool = false) throws -> PresetBlob {
-        guard let base else { return try build(on: other, lib, irMD5s: irMD5s) }
+    /// own, or 1A's for an empty slot). `rebuilding` builds an unchanged one too, for checking what that would lose. `isLive`:
+    /// they're only to be played.
+    public func unitBytes(orOn other: PresetBlob, _ lib: ModelLibrary, irMD5s: [Int: String] = [:], rebuilding: Bool = false, isLive: Bool = false) throws -> PresetBlob {
+        guard let base else { return try build(on: other, lib, irMD5s: irMD5s, isLive: isLive) }
         if !rebuilding, isAsRead(lib) { return try base.withRouting() }
-        if let why = problems(lib).first { throw PresetError(why) }
+        if let why = problems(lib, isLive: isLive).first { throw PresetError(why) }
         let commands = Self.commands(in: try base.body()) == commands.filter { $0.type != 0 }
         return try PresetBuilder.build(base: base, spec: spec(lib), table: lib.table, irMD5s: irMD5s, keeping: .init(commands: commands))
     }
@@ -78,8 +80,8 @@ extension Preset {
         return p == self
     }
     /// As the web page does it: everything the editor holds is written anew.
-    func build(on base: PresetBlob, _ lib: ModelLibrary, irMD5s: [Int: String] = [:]) throws -> PresetBlob {
-        if let why = problems(lib).first { throw PresetError(why) }
+    func build(on base: PresetBlob, _ lib: ModelLibrary, irMD5s: [Int: String] = [:], isLive: Bool = false) throws -> PresetBlob {
+        if let why = problems(lib, isLive: isLive).first { throw PresetError(why) }
         return try PresetBuilder.build(base: base, spec: spec(lib), table: lib.table, irMD5s: irMD5s)
     }
     /// A preset without blocks, footswitches or commands, for clearing a slot. `problems` refuses one, as the page does, so

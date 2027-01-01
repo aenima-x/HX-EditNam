@@ -18,12 +18,12 @@ swift test --skip-build --filter CaptureTests      # one suite
 Tools/make_app.sh                                  # build/HX-Effects Editor.app
 ```
 
-The whole suite takes about a minute when its parts run side by side:
+The whole suite takes a minute and a half when its parts run side by side:
 
 ```bash
 t() { swift test --ignore-lock --skip-build "$@"; }
 t --filter PageComparison & t --filter HXCoreTests --skip PageComparison & t --filter HXUSBTests &
-t --filter ToneTests & t --filter IRTests & t --filter HXBuilderTests --skip ToneTests --skip IRTests & wait
+t --filter ToneTests & t --filter IRTests & t --filter LiveTests & t --filter HXBuilderTests --skip ToneTests --skip IRTests --skip LiveTests & wait
 ```
 
 - Keep the rest of `HXBuilderTests` in one process: some of its tests open windows and use the mouse.
@@ -70,5 +70,6 @@ The project is GPL-3.0-or-later and derives from the original: keep the credits 
 Update this list as things get tested.
 
 - Opening in HX Edit an `.hlx` exported by the app.
+- Saving (op 71) after the unit was given a whole preset to play (op 21).
 - A block turned on and off by EXP 2 (EXP 1 is as Line 6's presets have it).
 - Command Center kinds the app marks "Not checked on a unit yet" (`CommandKind.isChecked`).

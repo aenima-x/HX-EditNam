@@ -158,6 +158,7 @@ import UniformTypeIdentifiers
         case .slot, .anySlot: break
         }
         guard !unit.isBusy, live.state != .starting else { editor.say("The unit is busy. Try again in a moment."); return false }
+        await live.finish()
         guard case .slot(let slot) = destination else { askWhereToSend(); return false }
         guard editor.hasChanges || !live.isInStep else { editor.say("\(PresetEntry.slot(slot)) already has it."); return true }
         if live.isInStep { await saveLive() } else { await apply(asks: asks) }
@@ -313,6 +314,7 @@ import UniformTypeIdentifiers
     }
     /// Stores what the unit plays, live changes included.
     func saveLive() async {
+        await live.finish()
         guard live.isInStep, let slot = live.slot, let folder = replacedFolder, let there = unit.presets.first(where: { $0.id == slot }) else { return }
         let preset = editor.preset, name = Sending(preset, editor.lib, to: slot, replacing: nil, loads: false).name
         do {

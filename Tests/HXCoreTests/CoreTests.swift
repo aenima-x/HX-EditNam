@@ -334,7 +334,7 @@ import Testing
         #expect(try p.unitBytes(orOn: blob, lib) == PresetBlob(syntheticBase()))
     }
 
-    /// Between any two presets: what goes over live, put into the one playing, leaves only what has to be applied.
+    /// Between any two presets: what goes over by itself, put into the one playing, leaves only what the whole preset has to be sent for.
     @Test func whatGoesLiveAndWhatDoesnt() throws {
         var r = Seeded(11), live = 0
         for _ in 0..<150 {
@@ -374,7 +374,19 @@ import Testing
         #expect(d.rest == nil && d.live == [.knob(position: at.position, knob: i, value: .int(7))] && playing == b)
     }
 
-    @Test func whatHasToBeApplied() throws {
+    /// Waiting changes of the same thing become one, but each stays in the snapshot it was made in.
+    @Test func waitingChanges() {
+        var w: [LiveChange] = []
+        func add(_ c: LiveChange...) { for c in c { LiveChange.add(c, to: &w) } }
+        add(.on(position: 1, true), .knob(position: 1, knob: 0, value: .int(1)), .on(position: 1, false))
+        #expect(w == [.on(position: 1, false), .knob(position: 1, knob: 0, value: .int(1))])
+        add(.snapshot(1), .snapshot(2), .on(position: 1, true), .on(position: 1, false), .on(position: 1, true))
+        #expect(w.suffix(2) == [.snapshot(2), .on(position: 1, true)] && w.count == 4)
+        add(.snapshot(0), .knob(position: 1, knob: 0, value: .int(3)))
+        #expect(w.count == 6 && w[1] == .knob(position: 1, knob: 0, value: .int(1)))
+    }
+
+    @Test func whatTakesTheWholePreset() throws {
         var a = Preset(firmware: .amps)
         let at = Preset.Place(path: 0, slot: 2), delay = lib.models.first { $0.group == .delay && $0.hasMono && $0.hasStereo }!, k = delay.knobs.first { $0.kind == .decimal }!
         try a.place(.init(delay), at: at, lib)
@@ -387,15 +399,23 @@ import Testing
         }
         #expect(try why { try $0.move(at, to: .init(path: 0, slot: 3)) } == "the blocks")
         #expect(try why { try $0.setStereo(true, at: at, lib) } == "the blocks")
-        #expect(why { $0.selectSnapshot(1) } == "another snapshot")
         #expect(why { $0[at]!.footswitch = 1 }?.contains("on and off") == true)
         #expect(why { $0[at]!.pedal = PedalBypass(.exp1) }?.contains("on and off") == true)
         #expect(why { $0.setController(.exp1, of: k, at: at, lib) }?.contains("knobs") == true)
-        #expect(why { $0.setRouting(merge: 4) } == "the split and merge")
+        #expect(why { $0.setRouting(merge: 4) } == nil)         // nothing is on path B
+        #expect(why { $0[.init(path: 1, slot: 3)] = a[at]; $0.setRouting(merge: 4) } == "the blocks")
         #expect(why { $0.mergeValues["Level"] = .number(-3) } == "the split and merge")
-        #expect(why { $0.snapshotNames[0] = "X" } == "snapshot names")
         #expect(why { $0.switches[0].label = "X" } == "footswitch labels")
-        #expect(why { $0.setValue(.number(7), of: ir, at: .init(path: 0, slot: 5), lib) }?.contains(ir.name) == true)
         #expect(why { $0.name = "X" } == nil)
+        // and what doesn't
+        func live(_ change: (inout Preset) -> Void) -> [LiveChange] {
+            var b = a, playing = a
+            change(&b)
+            let d = b.differences(from: &playing, lib)
+            return d.rest == nil && b.differences(from: &playing, lib).isEmpty ? d.live : []
+        }
+        #expect(live { $0.selectSnapshot(1) } == [.snapshot(1)])
+        #expect(live { $0.snapshotNames[0] = "X"; $0.snapshotNames[1] = "" } == [.snapshotName(0, "X")])
+        #expect(live { $0.setValue(.number(7), of: ir, at: .init(path: 0, slot: 5), lib) } == [.knob(position: 6, knob: 0, value: .int(7))])
     }
 }

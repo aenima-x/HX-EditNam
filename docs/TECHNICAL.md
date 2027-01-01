@@ -127,32 +127,56 @@ New Preset Here, on an empty slot, stores one like that and opens it: live, the 
 
 As in HX Edit, it's always on: once the unit is read and its firmware is known, the editor opens the preset the unit plays, and
 one session stays open (the page's `live.js`). Picking a preset in the sidebar loads it on the unit. The bolt in the toolbar turns
-it off until the next launch. Changes that weren't saved, or a file, stay in the editor when it goes on, and nothing of them goes over
-until Apply. Knobs and on/off go over as they change (`LiveLink`); what is changed on the unit shows within a second. Anything
-else waits for Apply, which stores the preset in its slot and loads it again. Nothing is stored until Apply or Save.
+it off until the next launch. What changes goes over by itself (`LiveLink`), what is changed on the unit shows within a second, and nothing is
+stored until Save. A file stays in the editor when it goes on, and nothing of it goes over until Apply, which stores it in the slot the unit plays
+and loads it again.
 
 Save (⌘S) stores the preset in the slot the unit plays, or asks for a slot when it isn't that one's. It writes a file on the Mac only for a
 preset opened from one, or with no unit; ⇧⌘S always does. The question before changes are lost saves in the same place.
 
-- `Preset.differences` (`LiveChanges`) says what can go over live. An IR block's slot waits for Apply, unlike on the
-  page: it goes with the IR's MD5 in the preset. NAM's Model goes over as a knob, as on the page (tried on a real unit
-  on 2026-12-28: the sound changes at once). (Changed by a snapshot, the unit
+- `Preset.differences` (`LiveChanges`) tells what has a request of its own (knobs, on/off, the snapshot and its name) from the rest.
+  For the rest the unit is given the whole preset to play (op 21), 0.3 s after the last change; its slot keeps what it holds. What can't be built
+  (too much DSP, say) waits, with the reason in the bar, and what has its own request still goes over.
+- NAM's Model goes over as a knob, as on the page (tried on a real unit
+  on 2026-12-28: the sound changes at once), and so does an IR block's slot, as HX Edit does it. (Changed by a snapshot, the unit
   shows the other number but doesn't load the capture, so Model takes no controller.)
 - Where the expression pedals are is in what the unit plays, and in what it stores: the values of the knobs they move and, for a
   block one turns on and off, a flag (field 11, `@overthresh` in HX Edit's files) that says the pedal is past the point, with the block's
   on/off already changed. So "off, not past" and "on, past" are the same setting (seen on a unit on 2026-12-30). Before anything is compared,
   `Preset.movePedals` puts both sides' pedals at the same place; it isn't a change, and isn't sent back.
-- A preset with blocks on both paths at the same place is shown with them moved along, and isn't edited live until it's applied.
+- A preset with blocks on both paths at the same place is shown with them moved along. The unit gets it like that with the first change.
 - Reading, sending or saving closes the session and opens it again after (about 2 seconds).
-- With something waiting for Apply, the rest stays live: a knob or a block changed on the unit is taken over (`Preset.takeOver`), also
-  one changed during a pause. The two are apart, and nothing goes over, when the unit changes anything else, or a block that isn't in
-  the editor any more, and when the app opens with changes that weren't saved.
+- While something waits, a knob or a block changed on the unit is taken over (`Preset.takeOver`), also one changed during a pause.
+  The two are apart, and nothing goes over, when the unit changes anything else, or a block that isn't in the editor any more.
+- When the app opens with changes that weren't saved and the unit plays what their slot holds (it was turned off), they go over. When it
+  plays another slot, the bar offers to go back to theirs.
 - The preset the unit plays has its split and merge at 0 while path B is empty. One stored like that crashed a unit, so
-  whatever is sent gets places for them (`PresetBlob.withRouting`), an unchanged copy too.
+  whatever is sent gets places for them (`PresetBlob.withRouting`), an unchanged copy too. Where they are isn't compared then.
 - After a load request (op 20) the unit answers that it's done in 4 ms, but goes to the preset some 0.4 s later:
   notification 8, then 4. In between it can give the new preset's bytes with the old slot's number.
 
-`HX_LIVE_SLOT=32C` tests it on a real unit, on a slot that holds the preset `HX_SEND_SLOT` stores. (First done 2026-12-27.)
+`HX_LIVE_SLOT=32C` tests it on a real unit: it loads the slot, makes every kind of change to what plays, and stores nothing. (Done on 2027-01-01: each takes the unit 13 to 120 ms.)
+
+HX Edit's requests for changing what plays, recorded on 2027-01-01 with `tools/usb/usblog.c` of the original, on HX Edit 3.82 and the NAM + Amps
+firmware. All are type 6; places (98) and knobs (28) as in the original's `docs/hxedit-preset-format.md`. Those in bold are the ones the
+app makes.
+
+| Action | Request |
+|---|---|
+| **play a whole preset** (undo) | op 21 {110: blob}; answers 1, and done as notification 20 some 0.3 s later |
+| **another snapshot** | op 88 {92: snapshot}; notification 46 |
+| **rename a snapshot** | op 89 {92: snapshot, 109: name} |
+| **another IR** | op 30, as a knob |
+| add a block | op 39 {98: place, 99: the block, without values}; answers the block with the model's own; the unit adds an IR's MD5 |
+| another model | op 40 {98: place, 100: {23: False, 25: model id, 26: -1}} |
+| remove a block | op 28 {98: place} |
+| move a block, also to the other path | op 43 {75: from, 76: to} |
+| move the split; the merge | op 46 {98: place}; op 47 {98: place} |
+| a block on a footswitch; off it | op 56, op 57 {98: place, 102: switch, from 0} |
+| a footswitch's colour | op 61 {102: switch, 66: colour} |
+| a knob on a controller | op 37 {98, 29: True, 26: 0, 28: knob, 74: source, 71: 4, 129: False}; its ends: op 65 (min) and 66 (max), with 119: value |
+| a block on a pedal | op 37 {98: place, 95: position, 96: wait, 74: source, 71: 0} |
+| select a block | op 78 {98: place} |
 
 ## Footswitches
 

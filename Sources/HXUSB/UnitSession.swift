@@ -20,12 +20,12 @@ public struct IREntry: Equatable, Sendable {
 }
 
 /// An open conversation with the unit. Every request is one HX Edit makes itself (docs/hxedit-preset-format.md, "On the
-/// wire"). Only `store`, `storeIR`, `rename`, `remove`, `savePlaying` and `set` change what is stored on the unit; `load` and `make` what it plays.
+/// wire"). Only `store`, `storeIR`, `rename`, `remove`, `savePlaying` and `set` change what is stored on the unit; `load`, `play` and `make` what it plays.
 public final class UnitSession {
     private enum Op: Int {
         case presets = 1, preset = 4, irs = 13, runningPreset = 22, current = 23, setting = 24, setSetting = 25, globals = 85
         case storeIR = 9, renameIR = 10, irSamples = 11, removeIR = 15
-        case store = 8, load = 20, knob = 30, onOff = 41, savePlaying = 71, endStoring = 254, beginStoring = 255
+        case store = 8, load = 20, play = 21, knob = 30, onOff = 41, savePlaying = 71, snapshot = 88, snapshotName = 89, endStoring = 254, beginStoring = 255
     }
     private enum MessageType { static let request: UInt16 = 2, notification: UInt16 = 4, live: UInt16 = 6 }
 
@@ -153,7 +153,10 @@ public final class UnitSession {
             let head = try notifications.receive(8, within: 30), length = Int(LE.u32(head, 4))
             guard length < 1 << 20 else { throw USBError.unexpected("The unit's notification makes no sense (\(length) bytes).") }
             let m = try MessagePack.decode(notifications.receive(length, within: 30)).value
-            if LE.u16(head, 2) == MessageType.notification, m[106]?[102] == .int(id) { return true }
+            if LE.u16(head, 2) == MessageType.notification, m[106]?[102] == .int(id) {
+                if let status = m[106]?[103]?.int, status != 0 { throw USBError.refused("The unit refused a request (\(status)).") }
+                return true
+            }
         }
         return false
     }
@@ -206,11 +209,20 @@ public final class UnitSession {
         throw USBError.refused("The unit didn't change to \(PresetEntry.slot(index)).")
     }
 
-    /// Changes a knob, or a block on or off, in the preset the unit is playing.
+    /// Makes the unit play these bytes in place of the preset it has loaded. Nothing is stored: the slot keeps what it holds,
+    /// until `savePlaying`. HX Edit does it to undo a change (recorded on 2027-01-01).
+    func play(_ preset: PresetBlob) throws {
+        let id = nextID
+        try ask(.play, .dict([110: .raw(preset.bytes)]), MessageType.live, orWorking: true)
+        guard try waitUntilDone(id, 5) else { throw USBError.refused("The unit didn't say that it plays the change.") }
+    }
+    /// Changes what has a request of its own in the preset the unit is playing.
     public func make(_ c: LiveChange) throws {
         switch c {
         case .knob(let p, let k, let v): try ask(.knob, .dict([98: .int(p), 29: .bool(true), 26: .int(0), 28: .int(k), 119: v]), MessageType.live)
         case .on(let p, let on): try ask(.onOff, .dict([98: .int(p), 59: .bool(on)]), MessageType.live)
+        case .snapshot(let k): try ask(.snapshot, .dict([92: .int(k)]), MessageType.live)
+        case .snapshotName(let k, let name): try ask(.snapshotName, .dict([92: .int(k), 109: .cString(name)]), MessageType.live)
         }
     }
 

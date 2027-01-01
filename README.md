@@ -93,8 +93,8 @@ off **View > Real Gear Pictures**.
 
 The **DSP** bar tells you how much of the pedal's power the preset uses. Each effect in the list says how much it takes.
 
-**What you hear right away, and what needs a click.** Knobs, and turning effects on and off, go to the pedal at once. When you
-add, remove or move an effect, click **Apply** at the top: the pedal loads the preset again, with a short silence.
+**You hear it right away.** Whatever you change goes to the pedal by itself: knobs, effects you add, move or take out, snapshots,
+footswitches, all of it.
 
 **Saving.** Nothing is kept until you save. Press **⌘S** and the preset is stored in its place on the pedal.
 
@@ -152,7 +152,7 @@ Looking for one? Type part of its name in the search box.
 ## Starting a new preset
 
 **To hear it while you build it,** right-click an empty place in the list and choose **New Preset Here**. The pedal goes there, and you
-add effects one by one. Remember to click **Apply** each time you add one.
+hear each effect as you add it.
 
 **To build it without touching what's playing,** press **⌘N**. When it's ready, press **⌘S** and choose where it goes:
 
@@ -251,7 +251,7 @@ pedal, not for one preset. **Turn your amp down first:** the change can be loud.
 | ⌘Z | Undo |
 | ⌘1 to ⌘4 | Pick a snapshot |
 | ⌘B | Turn the effect on or off |
-| ⌘↩ | Apply |
+| ⌘↩ | Apply, when what you see isn't what the pedal plays |
 | ⌘U | Send the preset to any place on the pedal |
 | ⇧⌘K | Footswitches |
 | ⌘K | Command Center |
@@ -263,9 +263,10 @@ pedal, not for one preset. **Turn your amp down first:** the change can be loud.
 
 **The app doesn't see my pedal.** Quit HX Edit, check the cable, and make sure the pedal is on. Then click **Read Unit**.
 
-**I moved a knob and can't hear it.** Look at the bar at the top. If it's green, you're live. If it says that something isn't on
-the unit yet, click **Apply**. If it says **Not live**, the pedal plays something else: **Apply** sends it what you see, and **Discard
-and Open** goes back to what the pedal plays. The lightning bolt at the top right turns live editing on and off: it's green when
+**I moved a knob and can't hear it.** Look at the bar at the top. If it's green, you're live. If it says that the unit
+doesn't have your last change, it also says why: too many effects for the pedal, for example. If it says **Not live**, the pedal plays another
+preset: **Back to** takes it to the one you were on, with your changes, and **Discard and Open** opens the one it plays. After you open a
+file, **Apply** stores it in the place the pedal is on. The lightning bolt at the top right turns live editing on and off: it's green when
 the pedal plays what you see, orange when something is missing, and crossed out when it's off.
 
 **Can I use it without the pedal?** Yes. Open a backup or a file, edit it, and send it to the pedal later.

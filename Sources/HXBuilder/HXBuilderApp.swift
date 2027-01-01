@@ -100,7 +100,7 @@ struct MenuCommands: Commands {
         CommandMenu("Unit") {
             Button("Send to Unit…") { app.askWhereToSend() }.keyboardShortcut("u").disabled(!app.canSend)
             Divider()
-            Button("Apply to the Slot") { Task { await app.apply() } }.keyboardShortcut(.return).disabled(!app.live.isOn || app.live.isInStep || unit.isBusy)
+            Button("Apply to the Slot") { Task { await app.apply() } }.keyboardShortcut(.return).disabled(!app.live.isApart || unit.isBusy)
             Divider()
             Button("Read Presets") { Task { await app.readUnit() } }.keyboardShortcut("r").disabled(!unit.isConnected || unit.isBusy)
             Button("Back Up Presets…") { Task { await app.backUp() } }.disabled(!unit.isConnected || unit.isBusy)

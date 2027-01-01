@@ -64,6 +64,27 @@ final class FakeUnit: USBLink, @unchecked Sendable {
         try! p.set(path, to: v)
         playing = p.bytes
     }
+    /// Keeps what is on in the snapshot it leaves, and the knobs it moves, and takes the other's.
+    func goTo(snapshot k: Int) {
+        var p = try! PresetBlob(playing ?? presets[loaded]!.blob)
+        let body = try! p.body(), old = body[10]![6]!.int!
+        for (pos, b) in body[0]![22]!.array!.enumerated() where (b[19] == .int(6) || b[19] == .int(7)) && body[10]?[13]?[pos] != .bool(false) {
+            try! p.set([10, 10, old, 3, pos, 1], to: b[20]![10]!)
+            try! p.set([0, 22, pos, 20, 10], to: body[10]![10]![k]![3]![pos]![1]!)
+        }
+        for list in body[4]!.array! {
+            for e in list.array ?? [] {
+                guard let c = e[1], c[4] == .int(0), let id = e[0], let pos = c[5]?.int, let knob = c[6]?[29]?.int else { continue }
+                for (j, v) in body[10]![10]![k]![2]!.array!.enumerated() where v[1] == id {
+                    try! p.set([10, 10, old, 2, j, 2], to: body[0]![22]![pos]![20]![11]![4]![knob]!)
+                    try! p.set([0, 22, pos, 20, 11, 4, knob], to: v[2]!)
+                }
+            }
+        }
+        try! p.set([10, 6], to: .int(k))
+        playing = p.bytes
+        announce(46, .dict([92: .int(k)]))
+    }
     func announce(_ kind: Int, _ data: MPValue) { message(0x03F0, 4, .dict([105: .int(kind), 106: .dict([68: .int(1), 106: data])])) }
     /// Sends the payload in pieces of this size.
     var piece = 496
@@ -199,6 +220,19 @@ final class FakeUnit: USBLink, @unchecked Sendable {
                 reply(0, .null)
             case (6, 41):
                 change([0, 22, m[101]![98]!.int!, 20, 10], to: m[101]![59]!)
+                reply(0, .null)
+            case (6, 21) where refusesChanges: reply(3, .null)
+            case (6, 21):
+                // as the real one (2027-01-01): it says it's done on the other connection
+                playing = m[101]![110]!.bytes!
+                followPedal()
+                reply(1, .null)
+                message(0x03F0, 4, .dict([105: .int(20), 106: .dict([102: .int(id), 103: .int(0), 104: .null])]))
+            case (6, 88): goTo(snapshot: m[101]![92]!.int!); reply(0, .null)
+            case (6, 89):
+                var p = try! PresetBlob(playing ?? presets[loaded]!.blob)
+                try! p.replace([10, 10, m[101]![92]!.int!, 4], with: m[101]![109]!)
+                playing = p.bytes
                 reply(0, .null)
             case (6, 71):
                 if slot != loaded { problems.append("saved in another slot") }
