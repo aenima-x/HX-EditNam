@@ -61,3 +61,13 @@ extension View {
             .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(.separator.opacity(0.6)) }
     }
 }
+
+/// What is behind the window shows through, as in a sidebar: macOS makes an inspector nearly opaque.
+struct SidebarMaterial: NSViewRepresentable {
+    func makeNSView(context _: Context) -> NSVisualEffectView {
+        let v = NSVisualEffectView()
+        v.material = .sidebar; v.blendingMode = .behindWindow; v.state = .followsWindowActiveState
+        return v
+    }
+    func updateNSView(_: NSVisualEffectView, context _: Context) {}
+}

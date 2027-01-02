@@ -78,6 +78,7 @@ struct ModelBrowser: View {
             }
         }
         .padding(12)
+        .background { SidebarMaterial().ignoresSafeArea() }
     }
 
     private func row(_ m: EffectModel) -> some View {
