@@ -1,6 +1,8 @@
-# HX-Effects Editor
+<p align="center"><img src="docs/images/icon.png" width="128" alt="The app's icon"></p>
 
-**A Mac app to build, tweak and organize the presets of your Line 6 HX Effects.**
+<h1 align="center">HX-Effects Editor</h1>
+
+<p align="center"><b>A Mac app to build, tweak and organize the presets of your Line 6 HX Effects.</b></p>
 
 > **This app goes with [hx-effects-nam-lite](https://github.com/scottlynn73/hx-effects-nam-lite), and was inspired by it.**
 > That project, by scottlynn73, is a free firmware that lets the HX Effects play real amps, as NAM captures. It also has a preset
@@ -55,6 +57,10 @@ Then plug your pedal in by USB, open the app, and your presets are there. Turn a
 > No button there? Try to open the app again, and go back: it only shows for a while after you try. You do this once for each version
 > you download. Only do it with a copy downloaded from this page.
 
+**New versions:** once a day, when you open it, the app asks GitHub if there's a newer version, and shows a bar at the top if there is.
+It doesn't download or install anything by itself: you get the new one as above. It sends nothing about you or your presets. To look
+right now, or to turn this off, open the **HX-Effects Editor** menu.
+
 ## Getting started
 
 1. Quit HX Edit, plug the pedal in and turn it on.
@@ -85,6 +91,8 @@ through something else.
 - **Turn it on or off:** click the power button under it.
 - **Change its sound:** drag its knobs. What a knob does shows on the pedal and in your ears as you turn it. For an exact value,
   click the number under the knob, type yours and press Return.
+- **Make your presets equally loud:** click **OUT**, at the end of the chain. Its **Level** turns the whole preset up or down, and
+  **Pan** moves it to one side. Each preset has its own.
 - **Changed your mind?** ⌘Z undoes it.
 
 The effects show the name of the real pedal each one is based on, so you can look for "TS808" or "CE-1". If you prefer
@@ -136,6 +144,9 @@ by mistake.
 
 The list on the left is what your pedal holds. Click a preset and the pedal changes to it. The little speaker marks the one
 that's playing. An orange dot before a name means you changed that preset and haven't saved it yet.
+
+**Drag** a preset onto another one in the list and they swap places. Onto an empty place, it moves there. The app asks first, and the
+pedal goes on playing what it was playing.
 
 **Right-click** a preset to:
 

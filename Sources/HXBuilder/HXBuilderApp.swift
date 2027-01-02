@@ -40,6 +40,7 @@ private struct WhenShown<Content: View>: View {
         NSWindow.allowsAutomaticWindowTabbing = false
         guard let app else { return }
         Task { await app.unit.watch() }
+        Task { await app.updates.checkIfDue() }
     }
     func applicationShouldTerminateAfterLastWindowClosed(_: NSApplication) -> Bool { true }
     func application(_: NSApplication, open urls: [URL]) { if let u = urls.first { app?.open(file: u) } }
@@ -63,7 +64,12 @@ struct MenuCommands: Commands {
     let app: AppController, editor: Editor, unit: UnitLibrary
 
     var body: some Commands {
-        CommandGroup(replacing: .appInfo) { Button("About HX-Effects Editor") { showAbout() } }
+        CommandGroup(replacing: .appInfo) {
+            Button("About HX-Effects Editor") { showAbout() }
+            Divider()
+            Button("Check for Updates…") { Task { await checkForUpdates() } }.disabled(app.updates.isChecking)
+            Toggle("Check for Updates Automatically", isOn: Bindable(app.updates).isAutomatic)
+        }
         CommandGroup(replacing: .newItem) {
             Button("New Preset") { app.new() }.keyboardShortcut("n")
             Button("Open…") { app.openFile() }.keyboardShortcut("o")
@@ -126,6 +132,14 @@ struct MenuCommands: Commands {
         icon.size = .init(width: 64, height: 64)
         NSApp.orderFrontStandardAboutPanel(options: [.applicationIcon: icon])
         NSApp.activate()
+    }
+    /// A newer one shows in the window's bar.
+    private func checkForUpdates() async {
+        switch await app.updates.check() {
+        case .newer(let v): editor.say("Version \(v) is out.")
+        case .none(let v): editor.say("You have the latest version, \(v).")
+        case .failed(let why): editor.say(why)
+        }
     }
     private func shows(_ t: AppController.Tab) -> Binding<Bool> { Binding { app.tab == t } set: { app.tab = $0 ? t : .blocks } }
     private func shift(_ n: Int) {

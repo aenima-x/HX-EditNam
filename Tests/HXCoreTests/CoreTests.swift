@@ -386,6 +386,30 @@ import Testing
         #expect(w.count == 6 && w[1] == .knob(position: 1, knob: 0, value: .int(1)))
     }
 
+    /// The output's level and pan: to the unit's bytes and back, in the app's files and in HX Edit's.
+    @Test func theOutput() throws {
+        let base = try PresetBlob(syntheticBase())
+        let eq = Preset.Block(lib.models.first { $0.group == .eq && $0.hasMono }!)
+        var p = try Preset.read(base, name: "Made up", lib).preset, other = Preset(firmware: .amps)
+        try p.place(eq, at: .init(path: 0, slot: 0), lib); try other.place(eq, at: .init(path: 0, slot: 0), lib)
+        #expect(p.outputValues == ["pan": .number(0.5), "gain": .number(0)])
+        #expect(try p.build(on: base, lib).body()[0]?[22]?[10] == base.body()[0]?[22]?[10])
+        p.outputValues = ["pan": .number(0.25), "gain": .number(-4.5)]
+        let sent = try p.build(on: base, lib)
+        #expect(try sent.body()[0]?[22]?[10]?[20]?[7]?[4] == .array([.float(0.25), .float(-4.5)]))
+        #expect(try Preset.read(sent, name: "", lib).preset.outputValues == p.outputValues)
+        // another preset's bytes underneath don't leave their level
+        #expect(try other.build(on: sent, lib).body()[0]?[22]?[10] == base.body()[0]?[22]?[10])
+        #expect(try Preset.open(p.fileData()) { _ in lib }.preset.outputValues == p.outputValues)
+        // a file from before, with the preset it was read from
+        p.base = sent
+        var old = try #require(JSONSerialization.jsonObject(with: p.fileData()) as? [String: Any]), state = old["state"] as! [String: Any]
+        state["output"] = nil; old["state"] = state
+        #expect(try Preset.open(JSONSerialization.data(withJSONObject: old)) { _ in lib }.preset.outputValues == p.outputValues)
+        let back = try Preset.open(helix: p.helixFile(lib).data, lib)
+        #expect(back.preset.outputValues == p.outputValues && back.notKept.isEmpty)
+    }
+
     @Test func whatTakesTheWholePreset() throws {
         var a = Preset(firmware: .amps)
         let at = Preset.Place(path: 0, slot: 2), delay = lib.models.first { $0.group == .delay && $0.hasMono && $0.hasStereo }!, k = delay.knobs.first { $0.kind == .decimal }!
@@ -405,6 +429,7 @@ import Testing
         #expect(why { $0.setRouting(merge: 4) } == nil)         // nothing is on path B
         #expect(why { $0[.init(path: 1, slot: 3)] = a[at]; $0.setRouting(merge: 4) } == "the blocks")
         #expect(why { $0.mergeValues["Level"] = .number(-3) } == "the split and merge")
+        #expect(why { $0.outputValues["gain"] = .number(-3) } == "the output")
         #expect(why { $0.switches[0].label = "X" } == "footswitch labels")
         #expect(why { $0.name = "X" } == nil)
         // and what doesn't

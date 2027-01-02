@@ -97,6 +97,7 @@ extension Preset {
         let usesB = places.contains { $0.path == 1 && (self[$0] != nil || playing[$0] != nil) }
         if usesB && (split != playing.split || merge != playing.merge) || !sameFlow(splitValues, playing.splitValues, Self.splitKnobs)
             || !sameFlow(mergeValues, playing.mergeValues, Self.mergeKnobs) { cannot("the split and merge") }
+        if !sameFlow(outputValues, playing.outputValues, Self.outputKnobs) { cannot("the output") }
         for k in snapshotNames.indices where shownSnapshotName(k) != playing.shownSnapshotName(k) { out.live.append(.snapshotName(k, shownSnapshotName(k))) }
         playing.snapshotNames = snapshotNames
         if switches != playing.switches { cannot("footswitch labels") }

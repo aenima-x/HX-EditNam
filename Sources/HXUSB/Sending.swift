@@ -52,4 +52,12 @@ extension UnitSession {
         do { try load(s.slot) } catch { return .init(bytes: bytes, loaded: false, loadProblem: error.localizedDescription) }
         return .init(bytes: bytes, loaded: true, loadProblem: nil)
     }
+
+    /// Two slots that change places, or a preset that leaves its slot empty: `first` is stored, then `second` where it was. Nothing
+    /// is written unless both slots hold what they should. When only the second fails, its preset is still in the copy.
+    public func exchange(_ first: Sending, _ second: Sending, keepCopy: (Int, [UInt8]) throws -> Void) throws -> (Sending.Sent, Result<Sending.Sent, Error>) {
+        for s in [first, second] { guard try preset(at: s.slot) == s.replacing else { throw USBError.changed(PresetEntry.slot(s.slot)) } }
+        let sent = try send(first) { try keepCopy(first.slot, $0) }
+        return (sent, Result { try send(second) { try keepCopy(second.slot, $0) } })
+    }
 }

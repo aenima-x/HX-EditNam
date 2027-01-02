@@ -35,7 +35,7 @@ public struct PresetSpec: Sendable {
 
     public var name = "New Preset"
     public var split = 1, merge = 10
-    public var splitValues: [KnobValue] = [], mergeValues: [KnobValue] = []
+    public var splitValues: [KnobValue] = [], mergeValues: [KnobValue] = [], outputValues: [KnobValue] = []
     public var blocks: [Block] = []
     /// The snapshot the preset opens on, from 0.
     public var snapshot = 0
@@ -132,7 +132,7 @@ public enum ControlSource: String, Codable, CaseIterable, Sendable {
 /// froze a unit: see docs/hxedit-preset-format.md before changing anything here.
 public struct PresetBuilder {
     static let pathA = 1...9, pathB = 12...20
-    static let splitPos = 11, mergePos = 21
+    static let outputPos = 10, splitPos = 11, mergePos = 21
     static let shortLoopers: Set = ["HD2_LooperMono", "HD2_LooperStereo", "HD2_LooperOneSwitchMono", "HD2_LooperOneSwitchStereo"]
     static let commandSources = 14, commandValues = 7
 
@@ -168,6 +168,7 @@ public struct PresetBuilder {
         try blob.set([0, 22, Self.splitPos, 20, 15, 13], to: spec.split)
         try blob.set([0, 22, Self.mergePos, 20, 17, 13], to: spec.merge)
         for (i, v) in spec.splitValues.enumerated() { try blob.set([0, 22, Self.splitPos, 20, 15, 7, 4, i], to: Self.plain(v)) }
+        for (i, v) in spec.outputValues.enumerated() { try blob.set([0, 22, Self.outputPos, 20, 7, 4, i], to: Self.plain(v)) }
         for (i, v) in spec.mergeValues.enumerated() { try blob.set([0, 22, Self.mergePos, 20, 17, 7, 4, i], to: Self.plain(v)) }
     }
 

@@ -16,8 +16,8 @@ public func syntheticBase() -> [UInt8] {
     let merge = enc(.dict([19: .int(3), 20: .dict([17: .dict([8: .int(151), 13: .int(10), 7: .dict([2: .int(6), 3: .int(6), 4: .array([zero, half, zero, half, .bool(false), zero])])]), 18: .bool(false)])]))
     let places = (0...21).map { p -> [UInt8] in
         switch p {
-        case 0: enc(.dict([19: .int(0), 20: .dict([9: .int(0)])]))
-        case 10: enc(.dict([19: .int(1), 20: .dict([9: .int(0)])]))
+        case 0: enc(.dict([19: .int(0), 20: .dict([5: .int(1), 7: .dict([2: .int(0), 3: .int(0), 4: .array([])])])]))
+        case 10: enc(.dict([19: .int(1), 20: .dict([6: .int(1), 7: .dict([2: .int(2), 3: .int(2), 4: .array([half, zero])])])]))
         case 11: split
         case 21: merge
         default: empty

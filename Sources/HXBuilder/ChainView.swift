@@ -32,8 +32,12 @@ struct ChainView: View {
                     b.addLine(to: .init(x: mergeX, y: Self.rowY[0]))
                     g.stroke(b, with: .style(hasB ? .tertiary : .quaternary), style: line)
                 }
-                end("IN").position(x: w * 0.5, y: Self.rowY[0])
-                end("OUT").position(x: w * 10.5, y: Self.rowY[0])
+                end(.input, "IN", "Input").position(x: w * 0.5, y: Self.rowY[0])
+                end(.output, "OUT", "Output").position(x: w * 10.5, y: Self.rowY[0])
+                let k = Preset.outputKnobs[1], level = p.outputValues[k.id] ?? k.default
+                if level != k.default {
+                    Text(k.text(level)).font(.caption2).foregroundStyle(.secondary).lineLimit(1).fixedSize().position(x: w * 10.5, y: Self.rowY[0] + 35).allowsHitTesting(false)
+                }
                 ForEach(p.places, id: \.self) { place in
                     PlaceView(place: place, width: w).position(x: w * (CGFloat(place.slot) + 1.5), y: Self.rowY[place.path] + PlaceView.height / 2 - 25)
                 }
@@ -49,9 +53,16 @@ struct ChainView: View {
         }
         .frame(height: Self.height)
     }
-    private func end(_ s: String) -> some View {
-        Text(s).font(.caption.weight(.semibold)).foregroundStyle(.secondary).frame(width: 44, height: 44)
-            .background(.background, in: .rect(cornerRadius: 9)).overlay { RoundedRectangle(cornerRadius: 9).strokeBorder(.separator) }
+    private func end(_ s: Editor.Selection, _ text: String, _ name: String) -> some View {
+        let isSelected = editor.selection == s
+        return Button { editor.selection = s } label: {
+            Text(text).font(.caption.weight(.semibold)).foregroundStyle(isSelected ? .primary : .secondary).frame(width: 44, height: 44)
+                .background(.background, in: .rect(cornerRadius: 9))
+                .overlay { RoundedRectangle(cornerRadius: 9).strokeBorder(isSelected ? AnyShapeStyle(.tint) : AnyShapeStyle(.separator), lineWidth: isSelected ? 2 : 1) }
+                .contentShape(.rect)
+        }
+        .buttonStyle(.plain).help(s == .output ? "The preset's level and pan" : "The input's settings")
+        .accessibilityLabel(name).accessibilityAddTraits(isSelected ? .isSelected : [])
     }
     /// What path A has between the split and the merge: it plays at the same time as path B.
     private func alongside(_ p: Preset) -> String {
@@ -112,6 +123,21 @@ private struct JunctionMouse: NSViewRepresentable {
     }
     func makeNSView(context _: Context) -> Surface { let v = Surface(); v.mouse = self; return v }
     func updateNSView(_ v: Surface, context _: Context) { v.mouse = self }
+}
+
+/// A power button's ring and sign, drawn together: the system's sign is placed by whole pixels, which on a display that isn't
+/// Retina leaves it to one side of the ring.
+struct PowerIcon: View {
+    let size: CGFloat, line: CGFloat
+    var body: some View {
+        Canvas { g, s in
+            let c = CGPoint(x: s.width / 2, y: s.height / 2), r = size * 0.22
+            g.stroke(Path(ellipseIn: CGRect(origin: .zero, size: s).insetBy(dx: line / 2, dy: line / 2)), with: .foreground, lineWidth: line)
+            g.stroke(Path { $0.addArc(center: c, radius: r, startAngle: .degrees(-50), endAngle: .degrees(230), clockwise: false) }, with: .foreground, style: .init(lineWidth: line, lineCap: .round))
+            g.stroke(Path { $0.move(to: .init(x: c.x, y: c.y - r * 1.3)); $0.addLine(to: .init(x: c.x, y: c.y - r * 0.1)) }, with: .foreground, style: .init(lineWidth: line, lineCap: .round))
+        }
+        .frame(width: size, height: size)
+    }
 }
 
 /// What is dragged onto a place: a block from another one, or a model or a favorite from the browser.
@@ -216,9 +242,7 @@ private struct PlaceView: View {
     private func power(_ b: Preset.Block, _ m: EffectModel) -> some View {
         let on = b.states[editor.preset.snapshot]
         return Button { editor.toggle(place) } label: {
-            Image(systemName: "power").font(.system(size: 10, weight: .bold)).foregroundStyle(on ? m.group.color : .secondary)
-                .frame(width: 20, height: 20).background(on ? m.group.color.opacity(0.2) : .clear, in: .circle)
-                .overlay { Circle().strokeBorder(on ? m.group.color : .secondary, lineWidth: 1.5) }
+            PowerIcon(size: 20, line: 1.5).foregroundStyle(on ? m.group.color : .secondary).background(on ? m.group.color.opacity(0.2) : .clear, in: .circle)
                 .frame(width: width, height: Self.height - 74).contentShape(.rect)
         }
         .buttonStyle(.plain).help(on ? "Turn off \(m.name)" : "Turn on \(m.name)")

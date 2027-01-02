@@ -36,6 +36,7 @@ extension Preset {
         s.split = split; s.merge = merge
         s.splitValues = Self.splitKnobs.map { splitValues[$0.id] ?? $0.default }
         s.mergeValues = Self.mergeKnobs.map { mergeValues[$0.id] ?? $0.default }
+        s.outputValues = Self.outputKnobs.map { outputValues[$0.id] ?? $0.default }
         s.snapshot = snapshot
         s.snapshotNames = snapshotNames.indices.map(shownSnapshotName)
         s.commands = commands.filter { $0.type != 0 }.map { .init(source: $0.source, type: $0.type, values: $0.values) }
@@ -147,6 +148,11 @@ extension Preset {
         for (n, list) in (body[4]?.array ?? []).enumerated() {
             guard let src = ControlSource(number: n) else { continue }
             for e in list.array ?? [] {
+                if let pos = e[1]?[5]?.int, let name = [PresetBuilder.outputPos: "output", PresetBuilder.splitPos: "split", PresetBuilder.mergePos: "merge"][pos] {
+                    let note = "\(src.label) moving the \(name)'s knobs"
+                    if !out.notKept.contains(note) { out.notKept.append(note) }
+                    continue
+                }
                 guard let c = e[1], let pos = c[5]?.int, let (m, fm) = models[pos], let place = Place(position: pos), var b = out.preset[place] else { continue }
                 defer { out.preset[place] = b }
                 if src == .midi, c[4] == .int(2) { b.midiCC = c[1]?.int; continue }
@@ -181,10 +187,17 @@ extension Preset {
         let sp = flow(PresetBuilder.splitPos, 15), mg = flow(PresetBuilder.mergePos, 17)
         for (k, v) in zip(splitKnobs, sp?[7]?[4]?.array ?? []) { out.preset.splitValues[k.id] = value(v, k) ?? k.default }
         for (k, v) in zip(mergeKnobs, mg?[7]?[4]?.array ?? []) { out.preset.mergeValues[k.id] = value(v, k) ?? k.default }
+        out.preset.outputValues.merge(storedOutput(body)) { _, b in b }
         out.preset.split = min(slots, max(1, nonZero(sp?[13]) ?? 1))
         out.preset.merge = min(slots + 1, max(out.preset.split + 1, nonZero(mg?[13]) ?? slots + 1))
         out.movedBlocks = out.preset.stagger()
         return out
+    }
+
+    /// The output's pan and level.
+    static func storedOutput(_ body: MPValue) -> [String: KnobValue] {
+        let v = body[0]?[22]?[PresetBuilder.outputPos]?[20]?[7]?[4]?.array ?? []
+        return Dictionary(uniqueKeysWithValues: zip(outputKnobs, v).compactMap { k, v in v.number.map { (k.id, .number($0)) } })
     }
 
     private static func commands(in body: MPValue) -> [Command] {

@@ -76,6 +76,7 @@ runs: a preset for another build can lock it up.
 | `HXBuilder/Editor` | The preset being edited, with undo |
 | `HXBuilder/UnitLibrary` | The sidebar's presets: the unit's, read all at once, or a backup's |
 | `HXBuilder/AppController` | Opening, saving, backing up, and the draft kept between launches |
+| `HXBuilder/Updates` | Whether GitHub has a newer release (`releases/latest`, without an account, at most once a day): it tells, and installs nothing |
 | `HXBuilder/Favorites` | Blocks kept with their settings, in a file on the Mac |
 | `HXBuilder/IRLibrary`, `IRWindow` | The IR slots, and your own files in them |
 | `HXBuilder/Tone3000`, `TonePage`, `ToneWindow` | TONE3000's sign-in and tones, its own pages, and its window |
@@ -106,6 +107,13 @@ Unit > Send to Unit (⌘U). In this order, and nothing is written if a step fail
    still differs is never loaded, as it could freeze the unit.
 5. If asked, the unit loads it.
 
+## The input and the output
+
+The output (place 10 of the block list) has two values of its own in each preset: pan, 0 to 1, and level, -120 to 20 dB (`HelixFx_AppDSPFlowOutput` in HX
+Edit's `io.models`; 0.5 and 0 dB in all 91 presets of a unit). OUT in the chain shows them. They go over with the whole preset (op 21): HX Edit surely has
+a request for them, but it hasn't been recorded. They aren't different in each snapshot here, and a preset with a controller on them says so when it's opened.
+The input (place 0) has none: its model is without the gate of the HX Stomp's.
+
 ## Favorites
 
 Right-click a block in the chain to keep it under a name. Favorites, over the models' groups, puts it in any preset: the model,
@@ -118,6 +126,11 @@ shows: the app doesn't read or change those.
 
 A right click on a preset in the sidebar copies it, and on another slot pastes it there, in the same order. It's what the slot holds, byte
 for byte, and only from the unit that is plugged in: a backup doesn't say which firmware it was made for.
+
+A preset dragged onto another slot changes places with what is there; onto an empty one it moves, and its slot is left as Clear leaves one.
+Both slots are checked before anything is written (`UnitSession.exchange`), each is stored like any other and a copy of both is kept. If the
+second can't be stored, both slots hold the first preset, and the bar says where the copy of the other is. The preset the unit plays is loaded
+again from its new slot. Swapping touches two slots; moving the ones in between along, as a list would, could touch a hundred.
 
 Clear, in the same menu, asks and then stores an empty preset named "New Preset" in the slot, in the same order as any other: a copy of what
 was there is kept. Neither HX Edit's captures nor the page have a request that empties a single slot.

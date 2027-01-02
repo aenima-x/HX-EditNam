@@ -15,6 +15,7 @@ struct MainView: View {
         } detail: {
             ScrollView {
                 VStack(spacing: 12) {
+                    if let v = app.updates.available { UpdateNotice(updates: app.updates, version: v) }
                     if app.live.isOn || app.live.problem != nil { LiveBar() }
                     if !editor.notKept.isEmpty { NotKeptNotice(items: editor.notKept, isStored: editor.preset.base != nil) }
                     SnapshotBar()

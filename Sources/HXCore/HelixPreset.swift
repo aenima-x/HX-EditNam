@@ -123,6 +123,7 @@ extension Preset {
         let second = (tone["dsp1"]?.object ?? [:]).keys.filter { $0.hasPrefix("block") }.count
         if second > 0 { notes.append(Helix.count(second, "block") + " on the second DSP, which the unit doesn't have") }
 
+        for k in outputKnobs { if let v = dsp["outputA"]?[k.id]?.value(k) { p.outputValues[k.id] = v.limited(to: k, stereo: false) } }
         // the split and merge
         for (k, v) in dsp["split"]?.object ?? [:] { if let n = splitKnobs.first(where: { $0.id == k }) { p.splitValues[k] = v.value(n) } }
         for (k, v) in dsp["join"]?.object ?? [:] { if let n = mergeKnobs.first(where: { $0.id == k }) { p.mergeValues[k] = v.value(n) } }
@@ -133,7 +134,6 @@ extension Preset {
             p.merge = max(span.merge, min(slots + 1, (dsp["join"]?["@position"]?.int ?? slots) + 1))
         }
         if dsp["inputA"]?["noiseGate"]?.bool == true { notes.append("the input's noise gate") }
-        if let g = dsp["outputA"]?["gain"]?.double, abs(g) > 0.05 { notes.append("the output's level (\(g.fixed(1)) dB)") }
         if let t = tone["global"]?["@tempo"]?.double, abs(t - 120) > 0.05 { notes.append("the tempo (\(t.fixed(1)))") }
 
         // what moves the knobs
@@ -290,7 +290,8 @@ extension Preset {
         let hasB = rows[1].contains { $0 != nil }, tempo = (try? base?.body())?[5]?[16]?.number ?? 120
         dsp["inputA"] = .object(["@model": .string("HelixFx_AppDSPFlowInput"), "@input": .int(1)])
         dsp["inputB"] = .object(["@model": .string("HelixFx_AppDSPFlowInput"), "@input": .int(0)])
-        dsp["outputA"] = .object(["@model": .string("HelixFx_AppDSPFlowOutput"), "@output": .int(1), "gain": .int(0), "pan": .number(0.5)])
+        dsp["outputA"] = .object(["@model": .string("HelixFx_AppDSPFlowOutput"), "@output": .int(1)]
+            .merging(Self.outputKnobs.map { ($0.id, JSON(outputValues[$0.id] ?? $0.default)) }) { a, _ in a })
         dsp["outputB"] = .object(["@model": .string("HelixFx_AppDSPFlowOutput"), "@output": .int(0), "gain": .int(0), "pan": .number(0.5)])
         func flow(_ model: String, _ at: Int, _ knobs: [Knob], _ v: [String: KnobValue]) -> [String: JSON] {
             ["@model": .string(model), "@enabled": .bool(true), "@no_snapshot_bypass": .bool(false), "@position": .int(at)]

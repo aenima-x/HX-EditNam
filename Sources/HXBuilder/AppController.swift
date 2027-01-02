@@ -28,6 +28,8 @@ import UniformTypeIdentifiers
     var showsFirmware = false
     /// What each unit runs, by serial number, as the person said.
     private var firmwares: [String: Firmware]
+    /// What GitHub says of newer versions. Only the app itself asks when it opens.
+    @ObservationIgnored var updates = Updates()
     /// The sheet with the unit's own settings.
     var showsSettings = false
     enum Tab { case blocks, switches, commands }
@@ -247,6 +249,37 @@ import UniformTypeIdentifiers
         await put(in: row, asking: { "Replace “\($0.name)” in \($0.slot) with “\(c.name)”?" }, "Replace", done: "Pasted “\(c.name)” in") { lib, there, plays in
             try Sending(Preset.read(PresetBlob(c.bytes), name: c.name, lib).preset, lib, to: row, replacing: there, loads: plays)
         }
+    }
+    /// A preset dragged onto another slot: the two change places, and onto an empty one it moves there. The unit goes on playing the
+    /// preset it played, in its new slot.
+    func canMove(row: Int, to other: Int) -> Bool {
+        canSend && row != other && unit.presets.contains { $0.id == row && !$0.isBlank } && unit.presets.contains { $0.id == other }
+    }
+    func move(row: Int, to other: Int) {
+        guard canMove(row: row, to: other), knowsFirmware() else { return }
+        if openRow == row || openRow == other { leave { Task { await self.exchange(row, other) } } } else { Task { await exchange(row, other) } }
+    }
+    func exchange(_ row: Int, _ other: Int) async {
+        guard canMove(row: row, to: other), let folder = replacedFolder, let f = unitFirmware,
+              let a = unit.presets.first(where: { $0.id == row }), let b = unit.presets.first(where: { $0.id == other }), let bytes = a.bytes else { return }
+        let from = a.entry, to = b.entry, lib = editor.library(f), playing = live.slot ?? unit.loaded, open = openRow
+        guard b.isBlank ? confirmReplacing("Move “\(from.name)” from \(from.slot) to \(to.slot)?", "\(from.slot) is left empty. A copy is kept of what it holds now.", "Move")
+            : confirmReplacing("Swap “\(from.name)” and “\(to.name)”?", "\(from.slot) and \(to.slot) change places. A copy is kept of both.", "Swap") else { return }
+        do {
+            func sending(_ bytes: [UInt8], _ e: PresetEntry, to slot: Int, replacing: [UInt8]?) throws -> Sending {
+                try Sending(Preset.read(PresetBlob(bytes), name: e.name, lib).preset, lib, to: slot, replacing: replacing, loads: playing == e.index)
+            }
+            let first = try sending(bytes, from, to: other, replacing: b.bytes)
+            let second = try b.isBlank ? .clearing(row, lib, replacing: bytes, loads: playing == other) : sending(b.bytes!, to, to: row, replacing: bytes)
+            let copyA = Self.copy(from, in: folder), copyB = Self.copy(to, in: folder)
+            let done = try await unit.exchange(first, second) { slot, bytes in try (slot == from.index ? copyA : copyB)(bytes) }
+            if live.isOn { if playing == row || playing == other { live.readAgain() } } else if open == row || open == other { openRow = nil }
+            if let why = done.failure {
+                editor.say("“\(from.name)” is in \(to.slot) now, but \(from.slot) couldn't be changed: \(why.localizedDescription)" + (b.isBlank ? "" : " A copy of “\(to.name)” is in Replaced Presets."))
+            } else {
+                editor.say((b.isBlank ? "Moved “\(from.name)” to \(to.slot)." : "Swapped \(from.slot) and \(to.slot).") + (done.loadProblem.map { " It isn't playing: \($0)" } ?? ""))
+            }
+        } catch { editor.say(error.localizedDescription) }
     }
     /// Leaves an empty preset in a slot, named as the unit names those. No request that empties one is known.
     func clear(row: Int) async {

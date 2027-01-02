@@ -114,6 +114,25 @@ import Observation
         if sent.loaded { loaded = s.slot }
         return sent
     }
+    /// Two presets on their way to each other's slot. Returns why the second isn't there, if it isn't.
+    func exchange(_ first: Sending, _ second: Sending, keepCopy: @escaping @Sendable (Int, [UInt8]) throws -> Void) async throws -> (loadProblem: String?, failure: Error?) {
+        guard source == .unit, !isBusy else { throw USBError.refused("Read the unit's presets first.") }
+        guard try unit.check() == serial else { throw USBError.refused("Another HX Effects is plugged in now. Read its presets first.") }
+        let result = await alone { unit in try await unit.session { try $0.exchange(first, second, keepCopy: keepCopy) } }
+        if case .failure(USBError.damaged) = result { await read() }
+        let (sent, other) = try result.get()
+        holds(first.slot, first.name, sent.bytes.bytes)
+        if sent.loaded { loaded = first.slot }
+        switch other {
+        case .success(let o):
+            holds(second.slot, second.name, o.bytes.bytes)
+            if o.loaded { loaded = second.slot }
+            return (sent.loadProblem ?? o.loadProblem, nil)
+        case .failure(let e):
+            if case USBError.damaged = e { await read() }
+            return (sent.loadProblem, e)
+        }
+    }
     /// Stores what the unit plays in its slot, as it is, and returns what the slot holds then.
     func savePlaying(as name: String, in slot: Int, keepCopy: ([UInt8]) throws -> Void) async throws -> PresetBlob {
         guard source == .unit, !isBusy else { throw USBError.refused("Read the unit's presets first.") }

@@ -3,13 +3,15 @@ import SwiftUI
 
 private let grid = [GridItem(.adaptive(minimum: 104, maximum: 150), spacing: 10)]
 
-/// The selected block, or the split or merge.
+/// The selected block, or the split, the merge, the input or the output.
 struct SelectionEditor: View {
     @Environment(Editor.self) private var editor
     var body: some View {
         switch editor.selection {
         case .split: FlowEditor(isSplit: true)
         case .merge: FlowEditor(isSplit: false)
+        case .input: InputEditor()
+        case .output: OutputEditor()
         case .place(let p):
             if let b = editor.preset[p], let m = editor.lib[b.model] { BlockEditor(place: p, block: b, model: m) } else {
                 ContentUnavailableView {
@@ -86,8 +88,7 @@ private struct BlockEditor: View {
             Button("Remove", role: .destructive) { editor.remove(place) }
             let on = block.states[editor.preset.snapshot]
             Button { editor.toggle(place) } label: {
-                Image(systemName: "power").font(.system(size: 15, weight: .bold)).foregroundStyle(on ? model.group.color : .secondary)
-                    .frame(width: 32, height: 32).overlay { Circle().strokeBorder(on ? model.group.color : .secondary, lineWidth: 2) }
+                PowerIcon(size: 32, line: 2).foregroundStyle(on ? model.group.color : .secondary)
                     .contentShape(.circle)
             }
             .buttonStyle(.plain).help(on ? "On in this snapshot" : "Off in this snapshot").accessibilityLabel(on ? "Turn off" : "Turn on")
@@ -277,4 +278,54 @@ private struct FlowEditor: View {
         }
         .panel()
     }
+}
+
+/// The output's level and pan, which each preset has.
+private struct OutputEditor: View {
+    @Environment(Editor.self) private var editor
+
+    var body: some View {
+        let knobs = Preset.outputKnobs
+        VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                Label("Output", systemImage: "speaker.wave.2").font(.title3.weight(.semibold))
+                Spacer()
+                GlobalSettingsButton()
+                Button("Reset") { editor.edit("Reset Output") { $0.outputValues = Dictionary(uniqueKeysWithValues: knobs.map { ($0.id, $0.default) }) } }
+            }
+            Divider()
+            LazyVGrid(columns: grid, spacing: 18) {
+                ForEach(knobs.reversed()) { k in
+                    ParameterView(knob: k, value: editor.preset.outputValues[k.id] ?? k.default, stereo: false, color: .accentColor,
+                                  set: { v in editor.edit("Change Output \(k.name)") { $0.outputValues[k.id] = v } },
+                                  began: editor.beginDrag, ended: { editor.endDrag("Change Output \(k.name)") })
+                }
+            }
+            Text("Level is how loud this preset is, in all its snapshots: use it to make your presets match. Instrument or line level is in Global Settings, for every preset.")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
+        .panel()
+    }
+}
+
+private struct InputEditor: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                Label("Input", systemImage: "cable.connector").font(.title3.weight(.semibold))
+                Spacer()
+                GlobalSettingsButton()
+            }
+            Divider()
+            Text("On the HX Effects, presets have no settings of their own for the input. Instrument or line level is in Global Settings, for every preset. For a noise gate, put one in the first place of the chain: it's under Dynamics.")
+                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
+        .panel()
+    }
+}
+
+private struct GlobalSettingsButton: View {
+    @Environment(AppController.self) private var app
+    @Environment(UnitLibrary.self) private var unit
+    var body: some View { Button("Global Settings…") { app.showsSettings = true }.disabled(!unit.isConnected || unit.isBusy) }
 }

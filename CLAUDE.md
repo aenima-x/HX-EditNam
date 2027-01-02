@@ -71,5 +71,6 @@ Update this list as things get tested.
 
 - Opening in HX Edit an `.hlx` exported by the app.
 - Saving (op 71) after the unit was given a whole preset to play (op 21).
+- The output's level and pan (OUT in the chain), and presets swapped by dragging.
 - A block turned on and off by EXP 2 (EXP 1 is as Line 6's presets have it).
 - Command Center kinds the app marks "Not checked on a unit yet" (`CommandKind.isChecked`).

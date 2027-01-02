@@ -65,6 +65,7 @@ public struct Preset: Equatable, Sendable {
     public internal(set) var split = 1, merge = 10
     public var splitValues = Dictionary(uniqueKeysWithValues: Self.splitKnobs.map { ($0.id, $0.default) })
     public var mergeValues = Dictionary(uniqueKeysWithValues: Self.mergeKnobs.map { ($0.id, $0.default) })
+    public var outputValues = Dictionary(uniqueKeysWithValues: Self.outputKnobs.map { ($0.id, $0.default) })
     public var snapshotNames = (1...snapshotCount).map { "SNAPSHOT \($0)" }
     public internal(set) var snapshot = 0
     public var commands: [Command] = []
@@ -98,6 +99,12 @@ public struct Preset: Equatable, Sendable {
         Knob(id: "B Polarity", name: "B Polarity", kind: .toggle, min: .bool(false), max: .bool(true), default: .bool(false),
              labels: [0: "Normal", 1: "Inverted"]),
         flow("Level", "db", -60, 12, 0)]
+    /// The output's. The HX Effects' input has none.
+    public static let outputKnobs: [Knob] = [("pan", "Pan", "pan", 0.0, 1.0, 0.5), ("gain", "Level", "db", -120, 20, 0)].map { id, name, type, lo, hi, d in
+        var k = flow(id, type, lo, hi, d)
+        k.name = name
+        return k
+    }
 }
 
 // MARK: - Files
@@ -142,6 +149,7 @@ extension Preset {
         var splitBlock: SavedFlow?, mergeBlock: SavedFlow?
         var cmds: [Command]?, unitSlot: Int?
         var switches: [SwitchLook]?, base: Data?
+        var output: [String: KnobValue]?
     }
     private struct SavedFile: Codable { var format: String, version: Int, state: SavedState }
 
@@ -167,7 +175,8 @@ extension Preset {
         let state = SavedState(name: name, device: "hfx", build: firmware.rawValue, rows: rows, split: split, merge: merge,
                                snaps: .init(names: snapshotNames, cur: snapshot), splitBlock: SavedFlow(model: "@split", values: splitValues),
                                mergeBlock: SavedFlow(model: "@merge", values: mergeValues), cmds: commands, unitSlot: unitSlot,
-                               switches: switches.allSatisfy { $0 == SwitchLook() } ? nil : switches, base: base.map { Data($0.bytes) })
+                               switches: switches.allSatisfy { $0 == SwitchLook() } ? nil : switches, base: base.map { Data($0.bytes) },
+                               output: outputValues)
         let e = JSONEncoder()
         e.outputFormatting = [.prettyPrinted, .sortedKeys]
         return try e.encode(SavedFile(format: Self.fileFormat, version: 1, state: state))
@@ -208,6 +217,8 @@ extension Preset {
         out.preset.unitSlot = s.unitSlot
         if let l = s.switches, l.count == switchCount { out.preset.switches = l }
         out.preset.base = s.base.flatMap { try? PresetBlob([UInt8]($0)) }
+        // up to 1.0.9 a file said nothing of the output, and the preset it was read from kept its own
+        out.preset.outputValues.merge(s.output ?? out.preset.base.flatMap { try? storedOutput($0.body()) } ?? [:]) { _, b in b }
         out.movedBlocks = out.preset.stagger()
         return out
     }

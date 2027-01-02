@@ -5,7 +5,7 @@ import Observation
 /// The preset being edited, and everything that changes it. Undo keeps the old preset: it is a plain value.
 @MainActor @Observable final class Editor {
     typealias Place = Preset.Place
-    enum Selection: Equatable { case place(Place), split, merge }
+    enum Selection: Equatable { case place(Place), split, merge, input, output }
     /// What a file on disk or the last run left.
     struct Draft: Codable { var preset: Data, saved: Data? }
 

@@ -19,6 +19,41 @@ private struct PlayingMark: View {
     }
 }
 
+/// A preset dragged in the list, onto another slot.
+struct DraggedPreset {
+    let row: Int
+    var text: String { "hx-preset:\(row)" }
+    init(row: Int) { self.row = row }
+    init?(_ s: String) {
+        guard s.hasPrefix("hx-preset:"), let n = Int(s.dropFirst(10)), (0..<128).contains(n) else { return nil }
+        row = n
+    }
+}
+
+/// A row of the list that can be dragged, and dropped on.
+private struct Movable: ViewModifier {
+    @Environment(AppController.self) private var app
+    let preset: UnitLibrary.Stored, isFromUnit: Bool
+    @State private var isTarget = false
+
+    func body(content: Content) -> some View {
+        Group {
+            if isFromUnit, !preset.isBlank {
+                content.draggable(DraggedPreset(row: preset.id).text) {
+                    Text("\(preset.entry.slot)  \(preset.entry.name)").padding(.horizontal, 10).padding(.vertical, 5).background(.tint.opacity(0.35), in: .capsule)
+                }
+            } else { content }
+        }
+        .dropDestination(for: String.self) { items, _ in
+            guard let d = items.first.flatMap(DraggedPreset.init), app.canMove(row: d.row, to: preset.id) else { return false }
+            // after the drag is over: it asks first
+            DispatchQueue.main.async { app.move(row: d.row, to: preset.id) }
+            return true
+        } isTargeted: { isTarget = $0 && isFromUnit }
+        .overlay { if isTarget { RoundedRectangle(cornerRadius: 6).strokeBorder(.tint, lineWidth: 2).padding(.horizontal, -5) } }
+    }
+}
+
 struct PresetSidebar: View {
     @Environment(AppController.self) private var app
     @Environment(UnitLibrary.self) private var unit
@@ -41,7 +76,7 @@ struct PresetSidebar: View {
                         if unit.loaded == p.id { PlayingMark() }
                     }
                     .opacity(p.isBlank ? 0.45 : 1)
-                    .contentShape(.rect)
+                    .frame(height: 24).contentShape(.rect)      // the whole row, so that a drop between two isn't lost
                     .contextMenu {
                         Button("Copy “\(p.entry.name)”") { app.copy(row: p.id) }.disabled(p.bytes == nil || unit.source != .unit)
                         Button(app.copied.map { "Paste “\($0.name)” in \(p.entry.slot)" } ?? "Paste") { Task { await app.paste(row: p.id) } }
@@ -50,6 +85,8 @@ struct PresetSidebar: View {
                         Button("New Preset Here") { app.newPreset(in: p.id) }.disabled(!app.canSend || !p.isBlank)
                         Button("Clear \(p.entry.slot)…", role: .destructive) { Task { await app.clear(row: p.id) } }.disabled(!app.canSend || p.isBlank)
                     }
+                    .modifier(Movable(preset: p, isFromUnit: unit.source == .unit))
+                    .listRowInsets(.init(top: 0, leading: 0, bottom: 0, trailing: 0))
                     .selectionDisabled(p.bytes == nil)
                     .tag(p.id)
                 }

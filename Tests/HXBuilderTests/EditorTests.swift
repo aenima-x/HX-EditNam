@@ -755,6 +755,48 @@ func place(_ path: Int, _ slot: Int) -> Preset.Place { .init(path: path, slot: s
         #expect(u.problems == [])
     }
 
+    /// A preset dragged onto another in the list.
+    @Test func swapsAndMovesPresets() async throws {
+        let (a, u, folder) = try await start(isLive: true), e = a.editor
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try await wait("live") { a.live.isInStep }
+        let first = u.presets[0]!.blob, playing = u.presets[2]!.blob, kept = { (try? FileManager.default.contentsOfDirectory(atPath: folder.path).count) ?? 0 }
+        func sound() throws -> MPValue? { try PresetBlob(u.playingBytes).body()[0] }
+        let heard = try sound()
+        var asked: [String] = [], says = false
+        a.confirmReplacing = { t, _, _ in asked.append(t); return says }
+        #expect(DraggedPreset(DraggedPreset(row: 5).text)?.row == 5 && DraggedPreset("hx-place:0:5") == nil && Dragged(DraggedPreset(row: 1).text) == nil)
+        #expect(!a.canMove(row: 5, to: 0) && !a.canMove(row: 2, to: 2) && a.canMove(row: 2, to: 5))
+        await a.exchange(0, 2)
+        #expect(asked == ["Swap “Preset 0” and “Preset 2”?"] && u.presets[0]!.blob == first && u.presets[2]!.blob == playing && kept() == 0)
+        // what plays goes on, from its new slot
+        says = true
+        await a.exchange(0, 2)
+        #expect(u.presets[0]!.blob == playing && u.presets[2]!.blob == first && u.presets[0]!.name == "Preset 2" && u.presets[2]!.name == "Preset 0" && kept() == 2)
+        #expect(u.loaded == 0 && a.unit.loaded == 0 && a.unit.presets[0].bytes == playing && a.unit.presets[2].entry.name == "Preset 0")
+        try await wait("there") { a.live.isInStep && a.live.slot == 0 && a.openRow == 0 && e.preset.name == "Preset 2" }
+        #expect(try sound() == heard && !e.hasChanges)
+        // to an empty slot, one that isn't playing
+        await a.exchange(2, 5)
+        #expect(asked.last == "Move “Preset 0” from 1C to 2B?" && u.presets[5]!.blob == first && a.unit.presets[2].isBlank && a.unit.presets[5].entry.name == "Preset 0")
+        try await wait("live again") { a.live.isInStep }
+        #expect(u.loaded == 0)
+        // one of them changed behind the app's back: neither is touched
+        u.presets[5]!.blob = playing
+        await a.exchange(0, 5)
+        #expect(u.presets[0]!.blob == playing && u.presets[5]!.blob == playing && e.message?.text.contains("2B") == true)
+        // what isn't saved is asked about first
+        try await wait("live once more") { a.live.isInStep }
+        e.toggle(delay)
+        a.confirm = { _ in .stay }
+        let questions = asked.count
+        a.move(row: 0, to: 2)
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(asked.count == questions && u.presets[0]!.blob == playing && e.hasChanges)
+        await a.live.stop()
+        #expect(u.problems == [])
+    }
+
     @Test func clearsASlot() async throws {
         let (a, u, folder) = try await start(isLive: true), e = a.editor
         defer { try? FileManager.default.removeItem(at: folder) }
@@ -1204,6 +1246,11 @@ extension Windows { @MainActor @Suite(.serialized) struct MouseTests {
             try await mouse(w, .leftMouseDown, x, y); try await mouse(w, .leftMouseUp, x, y)
             #expect(e.selection == .place(p))
         }
+        for (x, s) in [(40, Editor.Selection.input), (840, .output)] {
+            try await mouse(w, .leftMouseDown, CGFloat(x), 62); try await mouse(w, .leftMouseUp, CGFloat(x), 62)
+            try await Task.sleep(for: .milliseconds(50))
+            #expect(e.selection == s)
+        }
     }
 
     /// The button under a block, on either path: what is selected stays.
@@ -1238,6 +1285,47 @@ extension Windows { @MainActor @Suite(.serialized) struct MouseTests {
         #expect(e.selection == .place(blocks[1]) && isOn(blocks[1]) == was)
     }
 
+    /// From what the list puts on the pasteboard for one row to the question about the other.
+    @Test func droppingAPresetOnAnother() async throws {
+        let (a, u, folder) = try await HXBuilderTests.start()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        a.staysLive = false
+        await a.readUnit()
+        let w = try await show(PresetSidebar().environment(a).environment(a.editor).environment(a.unit), 240, 600)
+        defer { w.close() }
+        func all(_ v: NSView) -> [NSView] { [v] + v.subviews.flatMap(all) }
+        let list = try #require(all(w.contentView!).compactMap { $0 as? NSOutlineView }.first)
+        func dragged(_ row: Int) -> (any NSPasteboardWriting)? { list.dataSource?.outlineView?(list, pasteboardWriterForItem: list.item(atRow: row + 1) as Any) }
+        #expect(dragged(1) == nil)                              // an empty slot stays
+        var asked: [String] = []
+        a.confirmReplacing = { t, _, _ in asked.append(t); return false }
+        let board = NSPasteboard(name: .init("hx-tests-\(UUID().uuidString)"))
+        defer { board.releaseGlobally() }
+        board.clearContents()
+        #expect(try board.writeObjects([#require(dragged(0))]))
+        // the rows' places to drop on leave no gap between them
+        let targets = all(list).filter { !($0 is NSOutlineView) && !$0.registeredDraggedTypes.isEmpty }.map { ($0, $0.convert($0.bounds, to: list)) }.sorted { $0.1.minY < $1.1.minY }
+        #expect(targets.count > 10 && zip(targets, targets.dropFirst()).allSatisfy { $1.1.minY - $0.1.maxY < 1 }, "\(targets.prefix(3).map(\.1))")
+        let (target, at) = try #require(targets.first { $0.1.contains(.init(x: 120, y: list.rect(ofRow: 3).midY)) })
+        let drag = Drag(board, list.convert(.init(x: at.midX, y: at.midY), to: nil), w)
+        #expect(target.draggingEntered(drag) != [])
+        #expect(target.prepareForDragOperation(drag) && target.performDragOperation(drag))
+        for _ in 0..<200 where asked.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(asked == ["Swap “Preset 0” and “Preset 2”?"] && u.problems == [])
+        await a.unit.stop()
+    }
+    @MainActor private final class Drag: NSObject, @MainActor NSDraggingInfo {
+        let draggingPasteboard: NSPasteboard, draggingLocation: NSPoint, draggingDestinationWindow: NSWindow?
+        init(_ b: NSPasteboard, _ at: NSPoint, _ w: NSWindow) { draggingPasteboard = b; draggingLocation = at; draggingDestinationWindow = w }
+        let draggingSourceOperationMask: NSDragOperation = [.copy, .move, .generic], draggedImageLocation = NSPoint.zero, draggedImage: NSImage? = nil
+        let draggingSource: Any? = nil, draggingSequenceNumber = 1, springLoadingHighlight = NSSpringLoadingHighlight.none
+        var draggingFormation = NSDraggingFormation.default, animatesToDestination = false, numberOfValidItemsForDrop = 1
+        func slideDraggedImage(to _: NSPoint) {}
+        func resetSpringLoading() {}
+        func enumerateDraggingItems(options _: NSDraggingItemEnumerationOptions = [], for _: NSView?, classes _: [AnyClass], searchOptions _: [NSPasteboard.ReadingOptionKey: Any] = [:],
+                                    using _: (NSDraggingItem, Int, UnsafeMutablePointer<ObjCBool>) -> Void) {}
+    }
+
     /// The heart of a tone in TONE3000's list doesn't open the tone.
     @Test func clickingAHeart() async throws {
         let t = try await ToneSetUp(), l = t.tones!
@@ -1256,6 +1344,22 @@ extension Windows { @MainActor @Suite(.serialized) struct MouseTests {
         try await Task.sleep(for: .milliseconds(300))
         #expect(l.showsPage && l.tone == nil && !l.isProblem)
         l.leave()
+    }
+
+    /// The power sign is in the middle of its ring, also on a display that isn't Retina.
+    @Test func thePowerSignIsCentered() throws {
+        /// How far to the right of the middle it is drawn, in points.
+        func offset(_ v: some View, _ scale: CGFloat) throws -> CGFloat {
+            let r = ImageRenderer(content: v.foregroundStyle(.white))
+            r.scale = scale
+            let i = try #require(r.cgImage), b = NSBitmapImageRep(cgImage: i)
+            var sum = 0.0, x0 = 0.0
+            for y in 0..<i.height { for x in 0..<i.width { let a = b.colorAt(x: x, y: y)?.alphaComponent ?? 0; sum += a; x0 += a * (Double(x) + 0.5) } }
+            return (x0 / sum - Double(i.width) / 2) / scale
+        }
+        for (size, line) in [(20.0, 1.5), (32, 2)] {
+            for scale in [1.0, 2] { #expect(try abs(offset(PowerIcon(size: size, line: line), scale)) < 0.05, "\(size) at \(scale)") }
+        }
     }
 
     /// The split and the merge, by their circles or their lines: a delay after path B's flanger ends up alongside it.
@@ -1296,6 +1400,59 @@ extension Windows { @MainActor @Suite(.serialized) struct MouseTests {
         }
     }
 }
+}
+
+/// A made-up GitHub.
+@MainActor @Suite struct UpdatesTests {
+    final class GitHub: @unchecked Sendable { var status = 200, body = #"{"tag_name":"v1.0.10"}"#, asked = 0, isDown = false }
+    private func make(_ g: GitHub, _ d: UserDefaults, current: String? = "1.0.9") -> Updates {
+        Updates(current: current, defaults: d) { r in
+            g.asked += 1
+            if g.isDown { throw URLError(.notConnectedToInternet) }
+            #expect(r.url == Updates.latest && r.httpMethod == "GET" && r.value(forHTTPHeaderField: "Authorization") == nil)
+            return (Data(g.body.utf8), HTTPURLResponse(url: r.url!, statusCode: g.status, httpVersion: nil, headerFields: nil)!)
+        }
+    }
+    @Test func versions() {
+        typealias V = Updates.Version
+        #expect(V("v1.0.10")! > V("1.0.9")! && V("1.1")! > V("1.0.9")! && V("2")! > V("1.9.9")! && V("1.0")! == V("1.0.0")! && !(V("1.0.9")! < V("v1.0.9")!))
+        for bad in ["", "v", "1..0", "1.0-beta", "1.0/../x", "-1", "1.2.3.4.5"] { #expect(V(bad) == nil, "\(bad)") }
+        #expect(V("v1.0.10")!.page.absoluteString == "https://github.com/aenima-x/HX-EditNam/releases/tag/v1.0.10")
+    }
+    @Test func tellsOfANewerOne() async {
+        let g = GitHub(), d = UserDefaults(suiteName: "hx-tests-\(UUID().uuidString)")!, u = make(g, d), day = Date(timeIntervalSince1970: 1e9)
+        #expect(u.available == nil)
+        await u.checkIfDue(now: day)
+        #expect(u.available == .init("1.0.10"))
+        // not again the same day, but it's still told; and not any more once it's installed
+        let again = make(g, d)
+        await again.checkIfDue(now: day + 3600)
+        #expect(g.asked == 1 && again.available == .init("1.0.10") && make(g, d, current: "1.0.10").available == nil)
+        again.dismiss()
+        #expect(again.available == nil && make(g, d).available == nil)
+        // a later one is told of, and the one dismissed too when the person asks
+        #expect(await again.check() == .newer(.init("1.0.10")!) && again.available != nil)
+        again.dismiss()
+        g.body = #"{"tag_name":"v1.1.0"}"#
+        await again.checkIfDue(now: day + 90_000)
+        #expect(again.available == .init("1.1"))
+        again.isAutomatic = false
+        let asked = g.asked, off = make(g, d)
+        await off.checkIfDue(now: day + 900_000)
+        #expect(g.asked == asked && !off.isAutomatic)
+    }
+    @Test func saysNothingWhenItCant() async {
+        let g = GitHub(), d = UserDefaults(suiteName: "hx-tests-\(UUID().uuidString)")!, u = make(g, d)
+        g.body = #"{"tag_name":"v1.0.9"}"#
+        #expect(await u.check() == .none(.init("1.0.9")!) && u.available == nil)
+        for change in [{ g.isDown = true }, { g.isDown = false; g.status = 403 }, { g.status = 200; g.body = "<html>" }, { g.body = #"{"tag_name":"https://evil.example"}"# }] {
+            change()
+            await u.checkIfDue()
+            guard case .failed = await u.check() else { Issue.record("it answered"); continue }
+            #expect(u.available == nil && d.object(forKey: "updateChecked") == nil)
+        }
+        #expect(make(g, d, current: nil).available == nil)
+    }
 }
 
 /// With a real unit on USB and HX_UNIT set. It only reads.
@@ -1512,6 +1669,13 @@ extension Windows { @MainActor @Suite(.serialized) struct Pictures {
         for (name, setUp) in [
             ("main", { a in if let r = a.unit.presets.first?.id { a.open(row: r) } }),
             ("merge", { a in a.open(row: 8); a.editor.selection = .merge }),
+            ("update", { a in
+                let d = UserDefaults(suiteName: "hx-tests-\(UUID().uuidString)")!
+                d.set("1.1.0", forKey: "updateSeen")
+                a.updates = Updates(current: "1.0.9", defaults: d); a.new()
+            }),
+            ("output", { a in a.open(row: 8); a.editor.selection = .output; a.editor.edit("") { $0.outputValues["gain"] = .number(-3.5) } }),
+            ("input", { a in a.open(row: 8); a.editor.selection = .input }),
             ("icons", { a in                                    // with HX_ARTWORK, what Real Gear Pictures turns off
                 a.editor.new(); a.editor.realPictures = false
                 for (i, g) in [ModelGroup.distortion, .modulation, .delay, .reverb].enumerated() { a.editor.put(a.editor.lib.models.first { $0.group == g && $0.hasMono }!, at: place(0, 2 * i)) }
